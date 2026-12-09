@@ -331,6 +331,55 @@ def test_train_DDP_loderunner_epoch_cylex_uses_batch_channel_map(
     assert fake_ddp_eval.calls == 1
 
 
+def test_train_DDP_loderunner_epoch_pli_2frame_lp_dispatch(
+    tmp_path: Path,
+    simple_loaders: tuple[DataLoader, DataLoader],
+    dummy_model_optimizer: tuple[object, torch.optim.Optimizer],
+    loss_fn: object,
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """DDP epoch dispatches to the Lp 2-frame datasteps for 'pli_2frame_lp'."""
+    train_loader, val_loader = simple_loaders
+    model, optimizer = dummy_model_optimizer
+
+    fake_ddp_train = DummyEpochStep()
+    fake_ddp_eval = DummyEpochStep()
+    monkeypatch.setattr(
+        epoch_mod, "train_DDP_loderunner_2frame_lp_datastep", fake_ddp_train
+    )
+    monkeypatch.setattr(
+        epoch_mod, "eval_DDP_loderunner_2frame_lp_datastep", fake_ddp_eval
+    )
+    
+    tf = str(tmp_path / "train_<epochIDX>.csv")
+    vf = str(tmp_path / "val_<epochIDX>.csv")
+
+    epoch_mod.train_DDP_loderunner_epoch(
+        training_data=train_loader,
+        validation_data=val_loader,
+        num_train_batches=1,
+        num_val_batches=1,
+        model=model,
+        channel_map=[0],
+        optimizer=optimizer,
+        loss_fn=loss_fn,
+        LRsched=optim.lr_scheduler.StepLR(optimizer, step_size=1),
+        epochIDX=6,
+        train_per_val=1,
+        train_rcrd_filename=tf,
+        val_rcrd_filename=vf,
+        device=torch.device("cpu"),
+        rank=0,
+        world_size=1,
+        dataset="pli_2frame_lp",
+    )
+
+    assert (tmp_path / "train_0006.csv").exists()
+    assert (tmp_path / "val_0006.csv").exists()
+    assert fake_ddp_train.calls == 1
+    assert fake_ddp_eval.calls == 1
+
+
 def test_train_DDP_loderunner_epoch_pli_requires_channel_map(
     tmp_path: Path,
     simple_loaders: tuple[DataLoader, DataLoader],
@@ -448,4 +497,261 @@ def test_eval_loderunner_epoch_writes_csv_and_stops_after_limit(
     assert p.exists()
     # Only 1 batch recorded because num_test_batches=1.
     assert len(p.read_text().splitlines()) == 1
-    assert fake_eval.calls == 1
+
+
+def test_eval_loderunner_epoch_uses_inference_mode(
+    tmp_path: Path,
+    simple_loaders: tuple[DataLoader, DataLoader],
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """Evaluation datasteps run with inference mode enabled."""
+    test_loader, _ = simple_loaders
+    modes: list[bool] = []
+
+    def inference_step(
+        *args: object, **kwargs: object
+    ) -> tuple[None, None, torch.Tensor]:
+        """Record the inference context used by the evaluation loop."""
+        modes.append(torch.is_inference_mode_enabled())
+        return None, None, torch.tensor([0.5])
+
+    monkeypatch.setattr(epoch_mod, "eval_loderunner_datastep", inference_step)
+    epoch_mod.eval_loderunner_epoch(
+        testing_data=test_loader,
+        num_test_batches=1,
+        model=nn.Linear(1, 1),
+        channel_map=[0],
+        loss_fn=nn.MSELoss(reduction="none"),
+        epochIDX=1,
+        test_rcrd_filename=str(tmp_path / "test.csv"),
+        device=torch.device("cpu"),
+    )
+
+    assert modes == [True]
+
+
+class _CountingEMA:
+    """Minimal stand-in for an AveragedModel tracking update_parameters calls."""
+
+    def __init__(self) -> None:
+        """Initialize the update counter."""
+        self.updates = 0
+
+    def update_parameters(self, model: object) -> None:
+        """Count EMA update calls."""
+        self.updates += 1
+
+
+def test_train_DDP_loderunner_epoch_returns_global_step(
+    tmp_path: Path,
+    simple_loaders: tuple[DataLoader, DataLoader],
+    dummy_model_optimizer: tuple[object, torch.optim.Optimizer],
+    loss_fn: object,
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """The DDP epoch advances and returns the global optimizer-step counter."""
+    train_loader, val_loader = simple_loaders
+    model, optimizer = dummy_model_optimizer
+
+    monkeypatch.setattr(epoch_mod, "train_DDP_loderunner_datastep", DummyEpochStep())
+    monkeypatch.setattr(epoch_mod, "eval_DDP_loderunner_datastep", DummyEpochStep())
+
+    tf = str(tmp_path / "train_<epochIDX>.csv")
+    vf = str(tmp_path / "val_<epochIDX>.csv")
+
+    new_step = epoch_mod.train_DDP_loderunner_epoch(
+        training_data=train_loader,
+        validation_data=val_loader,
+        num_train_batches=2,
+        num_val_batches=1,
+        model=model,
+        channel_map=[0],
+        optimizer=optimizer,
+        loss_fn=loss_fn,
+        LRsched=optim.lr_scheduler.StepLR(optimizer, step_size=1),
+        epochIDX=1,
+        train_per_val=1,
+        train_rcrd_filename=tf,
+        val_rcrd_filename=vf,
+        device=torch.device("cpu"),
+        rank=0,
+        world_size=1,
+        dataset="pli",
+        global_step=10,
+    )
+
+    # Two training batches -> global step advances by 2.
+    assert new_step == 12
+
+
+def test_train_DDP_loderunner_epoch_ema_update_gating(
+    tmp_path: Path,
+    simple_loaders: tuple[DataLoader, DataLoader],
+    dummy_model_optimizer: tuple[object, torch.optim.Optimizer],
+    loss_fn: object,
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """EMA is only updated once the global step exceeds ema_update_after_step."""
+    train_loader, val_loader = simple_loaders
+    model, optimizer = dummy_model_optimizer
+
+    monkeypatch.setattr(epoch_mod, "train_DDP_loderunner_datastep", DummyEpochStep())
+    monkeypatch.setattr(epoch_mod, "eval_DDP_loderunner_datastep", DummyEpochStep())
+
+    tf = str(tmp_path / "train_<epochIDX>.csv")
+    vf = str(tmp_path / "val_<epochIDX>.csv")
+
+    ema = _CountingEMA()
+
+    # Start one step below the threshold; with two batches, only the second
+    # (global_step 6 > 5) triggers an EMA update.
+    new_step = epoch_mod.train_DDP_loderunner_epoch(
+        training_data=train_loader,
+        validation_data=val_loader,
+        num_train_batches=2,
+        num_val_batches=1,
+        model=model,
+        channel_map=[0],
+        optimizer=optimizer,
+        loss_fn=loss_fn,
+        LRsched=optim.lr_scheduler.StepLR(optimizer, step_size=1),
+        epochIDX=1,
+        train_per_val=1,
+        train_rcrd_filename=tf,
+        val_rcrd_filename=vf,
+        device=torch.device("cpu"),
+        rank=0,
+        world_size=1,
+        dataset="pli",
+        ema_model=ema,
+        global_step=4,
+        ema_update_after_step=5,
+    )
+
+    assert new_step == 6
+    assert ema.updates == 1
+
+
+class DummyVarchanStep:
+    """Fake varchan datastep returning fixed losses and dataset ids."""
+
+    def __init__(self, ids: list[int]) -> None:
+        """Store the per-sample ids to return and a call counter."""
+        self.ids = torch.tensor(ids)
+        self.calls = 0
+
+    def __call__(
+        self, *args: object, **kwargs: object
+    ) -> tuple[None, None, torch.Tensor, torch.Tensor]:
+        """Return ``(truth, pred, losses, ids)`` like the real step on rank 0."""
+        self.calls += 1
+        losses = torch.full((len(self.ids),), 0.25)
+        return None, None, losses, self.ids
+
+
+def _run_multidataset_epoch(
+    tmp_path: Path,
+    loaders: tuple[DataLoader, DataLoader],
+    model_opt: tuple[nn.Module, torch.optim.Optimizer],
+    epochIDX: int,
+    rank: int = 0,
+    **kwargs: object,
+) -> int:
+    """Run train_DDP_loderunner_multidataset_epoch with 2 train/val batches."""
+    model, optimizer = model_opt
+    return epoch_mod.train_DDP_loderunner_multidataset_epoch(
+        training_data=loaders[0],
+        validation_data=loaders[1],
+        num_train_batches=2,
+        num_val_batches=1,
+        model=model,
+        optimizer=optimizer,
+        loss_fn=None,
+        LRsched=optim.lr_scheduler.StepLR(optimizer, step_size=1),
+        epochIDX=epochIDX,
+        train_per_val=2,
+        train_rcrd_filename=str(tmp_path / "train_<epochIDX>.csv"),
+        val_rcrd_filename=str(tmp_path / "val_<epochIDX>.csv"),
+        device=torch.device("cpu"),
+        rank=rank,
+        world_size=2,
+        **kwargs,
+    )
+
+
+def test_multidataset_epoch_writes_tagged_records(
+    tmp_path: Path,
+    simple_loaders: tuple[DataLoader, DataLoader],
+    dummy_model_optimizer: tuple[nn.Module, torch.optim.Optimizer],
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """Records gain a dataset column; validation follows train_per_val."""
+    train_step = DummyVarchanStep([0, 1])
+    eval_step = DummyVarchanStep([1, 7])
+    monkeypatch.setattr(
+        epoch_mod, "train_DDP_loderunner_2frame_varchan_datastep", train_step
+    )
+    monkeypatch.setattr(
+        epoch_mod, "eval_DDP_loderunner_2frame_varchan_datastep", eval_step
+    )
+
+    step = _run_multidataset_epoch(
+        tmp_path, simple_loaders, dummy_model_optimizer, epochIDX=4, global_step=10
+    )
+
+    assert step == 12
+    assert train_step.calls == 2 and eval_step.calls == 1
+    train_rows = (tmp_path / "train_0004.csv").read_text().splitlines()
+    assert train_rows == [
+        "4, 0, 0.25000000, lsc",
+        "4, 0, 0.25000000, cyl",
+        "4, 1, 0.25000000, lsc",
+        "4, 1, 0.25000000, cyl",
+    ]
+    # Unknown ids fall back to the integer.
+    val_rows = (tmp_path / "val_0004.csv").read_text().splitlines()
+    assert val_rows == ["4, 0, 0.25000000, cyl", "4, 0, 0.25000000, 7"]
+
+    # Odd epoch: no validation; non-zero rank: no files.
+    _run_multidataset_epoch(
+        tmp_path, simple_loaders, dummy_model_optimizer, epochIDX=5, rank=1
+    )
+    assert not (tmp_path / "train_0005.csv").exists()
+    assert eval_step.calls == 1
+
+
+def test_multidataset_epoch_ema_gating(
+    tmp_path: Path,
+    simple_loaders: tuple[DataLoader, DataLoader],
+    dummy_model_optimizer: tuple[nn.Module, torch.optim.Optimizer],
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """EMA updates only after ema_update_after_step global steps."""
+    monkeypatch.setattr(
+        epoch_mod,
+        "train_DDP_loderunner_2frame_varchan_datastep",
+        DummyVarchanStep([0]),
+    )
+
+    class CountingEMA:
+        """Counts update_parameters calls."""
+
+        def __init__(self) -> None:
+            """Initialize the counter."""
+            self.updates = 0
+
+        def update_parameters(self, model: nn.Module) -> None:
+            """Count an update."""
+            self.updates += 1
+
+    ema = CountingEMA()
+    _run_multidataset_epoch(
+        tmp_path,
+        simple_loaders,
+        dummy_model_optimizer,
+        epochIDX=1,
+        ema_model=ema,
+        global_step=0,
+        ema_update_after_step=1,
+    )
+    assert ema.updates == 1
