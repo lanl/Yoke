@@ -350,7 +350,7 @@ def test_train_DDP_loderunner_epoch_pli_2frame_lp_dispatch(
     monkeypatch.setattr(
         epoch_mod, "eval_DDP_loderunner_2frame_lp_datastep", fake_ddp_eval
     )
-    
+
     tf = str(tmp_path / "train_<epochIDX>.csv")
     vf = str(tmp_path / "val_<epochIDX>.csv")
 
