@@ -2,7 +2,7 @@
 
 Run from the harness directory after the studies finish (CPU, a few seconds)::
 
-    python summarize_kfold.py --rundir ./runs --csv tpbf_kfold.csv
+    python summarize_kfold.py --rundir ./runs --csv tpbf_inv_kfold.csv
 
 For each study (CSV row), this reads the study's ``studyNNN_START.input`` with
 the train script's own parser, rebuilds the held-out fold with
@@ -156,7 +156,7 @@ def main() -> None:
     """Score all studies in the CSV and print/write the summary."""
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--rundir", default="./runs", help="Directory of study_NNN dirs.")
-    p.add_argument("--csv", default="tpbf_kfold.csv", help="Study CSV.")
+    p.add_argument("--csv", default="tpbf_inv_kfold.csv", help="Study CSV.")
     p.add_argument(
         "--train_script",
         default=os.path.join(HERE, "train_tpbf_inverse_mlp.py"),

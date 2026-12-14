@@ -1,7 +1,7 @@
 # Bug: Yoke LR schedulers restart their warmup on continuation
 
 Found 2026-11-13 by `yoke-run-doctor` while checking the TPBF smoke run
-(`dev_plans/tpbf_meltpool_training.md`, Run card doctor log). Status: **open**.
+(`ro_tpbf_mlp`). Status: **open**.
 It is pre-existing and not specific to CPU mode or the TPBF harness. The fix
 is deferred by the user.
 

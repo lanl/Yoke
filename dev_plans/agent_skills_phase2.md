@@ -3,7 +3,7 @@
 ## Revision history
 
 - **Rev 1** (2026-11-10): initial draft. Follows
-  `dev_plans/agent_skills_dataset_and_harness.md` (phase 1, implemented).
+  phase 1 (implemented; its plan has been removed).
 - **Rev 2** (2026-11-10), after user review:
   - CPU preflight on login nodes is assumed acceptable for now; revisit
     after HPC testing.

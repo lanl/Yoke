@@ -41,16 +41,10 @@ Files
 - `training_slurm.tmpl`: one node, one task, `OMP_NUM_THREADS=4`.
   Partition, QOS, and wall time come from the CSV.
 - `cp_files.txt`: the train script and the data table.
-- `tpbf_kfold.csv`: 10 production studies (folds 0-4 x seeds 0, 1) on
-  `standard`, 1000 epochs in one job each (one cycle: multi-cycle runs restart
-  the LR warmup, see `dev_plans/lr_scheduler_continuation_bug.md`).
-- `tpbf_kfold_smoke.csv`: studies 901-902 on `debug`, 4 epochs in 2 cycles
-  (one continuation each).
-- `tpbf_kfold_reg.csv`: studies 21-30, a regularized MLP on the same splits:
-  [32, 32], weight decay 0.1, 150 epochs in one job.
-- `tpbf_kfold_fix.csv`: studies 31-40, the same settings as 21-30, with the
-  fixed model (no LayerNorm on the input layer; studies 1-30 used the old
-  model, which discarded each input row's mean and scale).
+- `tpbf_kfold_smoke.csv`: example study CSV, studies 901-902 on `debug`,
+  4 epochs in 2 cycles (one continuation each). A full k-fold study adds a
+  row per split (folds 0-4 x seeds 0, 1), ideally one job each: multi-cycle
+  runs restart the LR warmup (see `dev_plans/lr_scheduler_continuation_bug.md`).
 - `summarize_kfold.py`: after training, scores every held-out row from each
   study's latest checkpoint, in physical units.
 - `baselines_kfold.py`: training-mean, linear, and quadratic least-squares
@@ -75,17 +69,10 @@ Study columns
 Launch
 ------
 
-From this directory, with the Yoke environment active. Smoke test first:
+From this directory, with the Yoke environment active:
 
 ```bash
 yoke-start-study --csv tpbf_kfold_smoke.csv --rundir ./runs \
-    --cpFile cp_files.txt --submissionType slurm
-```
-
-Then, once both smoke studies have resubmitted and finished:
-
-```bash
-yoke-start-study --csv tpbf_kfold.csv --rundir ./runs \
     --cpFile cp_files.txt --submissionType slurm
 ```
 
@@ -96,23 +83,20 @@ Results
 -------
 
 ```bash
-yoke-plot-loss --basedir ./runs --IDX 1      # loss curves of study 1
-python summarize_kfold.py --rundir ./runs --csv tpbf_kfold.csv
+yoke-plot-loss --basedir ./runs --IDX 901    # loss curves of study 901
+python summarize_kfold.py --rundir ./runs --csv tpbf_kfold_smoke.csv
 ```
 
-Compare MLP runs with the baselines (the summary CSVs must come from the same
-splits, as they do for `tpbf_kfold.csv` and `tpbf_kfold_reg.csv`):
+Compare MLP runs with the baselines (the summary CSV must come from the same
+splits as the study CSV):
 
 ```bash
-python summarize_kfold.py --rundir ./runs --csv tpbf_kfold_reg.csv \
-    --out_prefix kfold_reg_summary
-python baselines_kfold.py --rundir ./runs --csv tpbf_kfold.csv \
-    --compare mlp=kfold_summary_metrics.csv \
-    --compare mlp_reg=kfold_reg_summary_metrics.csv
+python baselines_kfold.py --rundir ./runs --csv tpbf_kfold_smoke.csv \
+    --compare mlp=kfold_summary_metrics.csv
 ```
 
 `summarize_kfold.py` prints the RMSE, MAE, and median relative error per
-target for each study, then the mean and std over the 10 studies. It also
+target for each study, then the mean and std over the studies. It also
 writes `kfold_summary_metrics.csv` and `kfold_summary_predictions.csv`.
 
 Caveats

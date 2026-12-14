@@ -2,7 +2,7 @@ r"""Simple k-fold baselines to compare with the TPBF MLP (``summarize_kfold.py``
 
 Run from the harness directory (CPU, about a second; no training jobs)::
 
-    python baselines_kfold.py --rundir ./runs --csv tpbf_kfold.csv \
+    python baselines_kfold.py --rundir ./runs --csv tpbf_inv_kfold.csv \
         --compare mlp=kfold_summary_metrics.csv
 
 For each study (CSV row) this reads the study's ``studyNNN_START.input`` with
@@ -173,7 +173,7 @@ def main() -> None:
     """Fit and score the baselines for every study, then print the comparison."""
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--rundir", default="./runs", help="Directory of study_NNN dirs.")
-    p.add_argument("--csv", default="tpbf_kfold.csv", help="Study CSV.")
+    p.add_argument("--csv", default="tpbf_inv_kfold.csv", help="Study CSV.")
     p.add_argument(
         "--train_script",
         default=os.path.join(HERE, "train_tpbf_inverse_mlp.py"),

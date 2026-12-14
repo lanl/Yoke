@@ -1,8 +1,7 @@
 # Known Issues Found While Writing the Agent Skills
 
 Problems in existing Yoke code and docs, found on 2026-11-10 while building
-`skills/` (see `dev_plans/agent_skills_dataset_and_harness.md`). Unless marked
-FIXED, they are still open. Each was confirmed by reading the source. The skill
+`skills/`. Unless marked FIXED, they are still open. Each was confirmed by reading the source. The skill
 docs warn agents about issues 1–4, so update those notes when an issue is fixed.
 
 ## 1. Diffusion training steps hard-code channels 0–7
