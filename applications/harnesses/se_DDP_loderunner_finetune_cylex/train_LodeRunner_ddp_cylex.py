@@ -357,7 +357,8 @@ def build_scheduler(
     set, the frozen-phase anchor LR is used instead of ``--anchor_lr`` (matching
     the original per-job warmup behavior). The upcoming epoch is derived from
     ``last_epoch``: ``-1`` (a fresh run) implies the job starts at epoch 1;
-    otherwise ``last_epoch == train_batches * (starting_epoch - 1)``.
+    otherwise ``last_epoch == train_batches * starting_epoch - 1`` (see
+    ``yoke.utils.builders.compute_last_epoch``).
 
     Args:
         optimizer (object): Optimizer the scheduler wraps.
@@ -371,7 +372,7 @@ def build_scheduler(
     if last_epoch < 0:
         upcoming_epoch = 1
     else:
-        starting_epoch = last_epoch // args.train_batches + 1
+        starting_epoch = (last_epoch + 1) // args.train_batches
         upcoming_epoch = starting_epoch + 1
 
     freeze_epochs = getattr(args, "freeze_backbone_epochs", 0) or 0

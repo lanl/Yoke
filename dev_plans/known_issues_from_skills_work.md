@@ -122,15 +122,19 @@ docs warn agents about issues 1–4, so update those notes when an issue is fixe
   functions may need too). Until then, array harnesses must pass a
   `scheduler_builder`. Open.
 
-## 11. LR schedulers restart their warmup on continuation
+## 11. LR schedulers restarted their warmup on continuation — FIXED 2026-12-15
 
-- **Where:** `src/yoke/lr_schedulers.py` (all three schedulers use
+- **Where:** `src/yoke/lr_schedulers.py` (all three schedulers used
   `self._step_count`) and `yoke.utils.builders.compute_last_epoch`
   (one epoch short).
 - **What:** PyTorch resets `_step_count` to 1 whenever a scheduler is built,
-  so every continuation job restarts the LR schedule. Found 2026-11-13.
-- **Details, reproduction, and fix plan:**
-  `dev_plans/lr_scheduler_continuation_bug.md`. Open.
+  so every continuation job restarted the LR schedule. Found 2026-11-13.
+- **Fix:** `get_lr` now uses `self.last_epoch + 1` (fresh runs unchanged), and
+  `compute_last_epoch` returns `steps_per_epoch * starting_epoch - 1`. The
+  `se_DDP_loderunner_finetune_cylex` and `se_DDP_loderunner_flyerplate`
+  scripts were updated to match. Tests are in `tests/test_LRschedulers.py`,
+  `tests/utils/test_builders.py`, and `tests/harnesses/`. Branch
+  `lr_sched_bugfix`. Details: `dev_plans/lr_scheduler_continuation_bug.md`.
 
 ## Decision recorded: optional reader dependencies
 

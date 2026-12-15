@@ -252,8 +252,8 @@ def test_setup_continuation_uses_returned_optimizer(patched_ddp: dict) -> None:
 
     assert trainer.optimizer is restored_opt
     assert trainer.starting_epoch == 4
-    # last_epoch = train_batches * (starting_epoch - 1) = 25 * 3
-    assert trainer.last_epoch == 75
+    # last_epoch = train_batches * starting_epoch - 1 = 25 * 4 - 1
+    assert trainer.last_epoch == 99
 
 
 def test_train_calls_epoch_fn_expected_times(patched_ddp: dict) -> None:

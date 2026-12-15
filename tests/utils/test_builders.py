@@ -92,9 +92,13 @@ def test_compute_last_epoch_fresh_run() -> None:
 
 
 def test_compute_last_epoch_continuation() -> None:
-    """Continuation multiplies steps_per_epoch by (starting_epoch - 1)."""
-    assert compute_last_epoch(1, steps_per_epoch=250) == 0
-    assert compute_last_epoch(3, steps_per_epoch=250) == 500
+    """Continuation gives steps_per_epoch * starting_epoch - 1.
+
+    The scheduler constructor adds one step, so after rebuilding, its
+    ``last_epoch`` equals the steps taken in the completed epochs.
+    """
+    assert compute_last_epoch(1, steps_per_epoch=250) == 249
+    assert compute_last_epoch(3, steps_per_epoch=250) == 749
 
 
 def test_default_mse_loss() -> None:

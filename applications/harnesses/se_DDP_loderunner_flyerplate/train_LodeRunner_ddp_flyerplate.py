@@ -15,6 +15,7 @@ from yoke.utils.restart import continuation_setup
 from yoke.utils.dataload import make_distributed_dataloader
 from yoke.utils.checkpointing import load_model_and_optimizer
 from yoke.utils.checkpointing import save_model_and_optimizer
+from yoke.utils.builders import compute_last_epoch
 
 from yoke.lr_schedulers import CosineWithWarmupScheduler
 from yoke.helpers import cli
@@ -244,10 +245,7 @@ def main(args, rank, world_size, local_rank, device):
     #############################################
     # Learning Rate Scheduler
     #############################################
-    if starting_epoch == 0:
-        last_epoch = -1
-    else:
-        last_epoch = train_batches * (starting_epoch - 1)
+    last_epoch = compute_last_epoch(starting_epoch, train_batches)
 
     # Scale the anchor LR by global batchsize
     #
