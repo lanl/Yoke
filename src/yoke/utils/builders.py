@@ -91,14 +91,17 @@ def move_optimizer_state_to_device(
 def compute_last_epoch(starting_epoch: int, steps_per_epoch: int) -> int:
     """Compute the LR scheduler's ``last_epoch`` from the resumed epoch.
 
-    Yoke schedulers are stepped once per training batch, so on continuation the
-    scheduler must be advanced to ``steps_per_epoch * (starting_epoch - 1)``. A
-    fresh run (``starting_epoch == 0``) uses ``-1`` (PyTorch's "no steps taken"
-    sentinel).
+    Yoke schedulers are stepped once per training batch, so after
+    ``starting_epoch`` completed epochs the scheduler has taken
+    ``steps_per_epoch * starting_epoch`` steps. PyTorch's scheduler constructor
+    takes one step of its own (advancing ``last_epoch`` by one), so the value
+    passed in is one less than that. A fresh run (``starting_epoch == 0``) uses
+    ``-1`` (PyTorch's "no steps taken" sentinel), consistent with the same rule.
 
     Args:
-        starting_epoch (int): Epoch index the run is resuming from (``0`` for a
-            fresh run, i.e. before the first epoch increment).
+        starting_epoch (int): Number of epochs already completed, i.e. the
+            epoch stored in the checkpoint being resumed (``0`` for a fresh
+            run, before the trainer's first epoch increment).
         steps_per_epoch (int): Number of scheduler steps taken per epoch
             (typically ``train_batches``).
 
@@ -107,7 +110,7 @@ def compute_last_epoch(starting_epoch: int, steps_per_epoch: int) -> int:
     """
     if starting_epoch == 0:
         return -1
-    return steps_per_epoch * (starting_epoch - 1)
+    return steps_per_epoch * starting_epoch - 1
 
 
 def default_mse_loss() -> nn.Module:

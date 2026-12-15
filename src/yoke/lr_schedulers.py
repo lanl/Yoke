@@ -117,7 +117,8 @@ class WarmUpPowerDecayScheduler(_LRScheduler):
         decay_power (float): Power that LR decays with after warm up
         warmup_steps (int): Number of steps for linear warm up
         dim_embed (int): Dimension of transformer embedding used to scale LR
-        last_epoch (int): Last step if restarting
+        last_epoch (int): Number of steps already taken minus one when
+                          restarting; -1 (default) for a fresh run
 
     """
 
@@ -141,8 +142,13 @@ class WarmUpPowerDecayScheduler(_LRScheduler):
 
     def get_lr(self) -> float:
         """Return learning rate."""
+        # Use ``last_epoch`` (number of ``step()`` calls so far), NOT
+        # ``_step_count``: PyTorch resets ``_step_count`` to 1 in every
+        # constructor, so a continuation scheduler would restart its warmup.
+        # The ``+ 1`` keeps fresh-run LRs identical to the original
+        # ``_step_count``-based values.
         lr = power_decay_lr_calc(
-            step=self._step_count,
+            step=self.last_epoch + 1,
             anchor_lr=self.anchor_lr,
             decay_power=self.decay_power,
             dim_embed=self.dim_embed,
@@ -169,7 +175,8 @@ class CosineWithWarmupScheduler(_LRScheduler):
         num_cycles (float): Number of periods of cosine between warm up and termination
         min_fraction (float): Fraction of anchor LR at cosine trough
         warmup_steps (int): Number of steps for linear warm up
-        last_epoch (int): Last step if restarting
+        last_epoch (int): Number of steps already taken minus one when
+                          restarting; -1 (default) for a fresh run
 
     """
 
@@ -196,8 +203,13 @@ class CosineWithWarmupScheduler(_LRScheduler):
 
     def get_lr(self) -> float:
         """Return learning rate."""
+        # Use ``last_epoch`` (number of ``step()`` calls so far), NOT
+        # ``_step_count``: PyTorch resets ``_step_count`` to 1 in every
+        # constructor, so a continuation scheduler would restart its warmup.
+        # The ``+ 1`` keeps fresh-run LRs identical to the original
+        # ``_step_count``-based values.
         lr = cos_decay_lr_calc(
-            step=self._step_count,
+            step=self.last_epoch + 1,
             anchor_lr=self.anchor_lr,
             warmup_steps=self.warmup_steps,
             terminal_steps=self.terminal_steps,
@@ -217,7 +229,8 @@ class ConstantWithWarmupScheduler(_LRScheduler):
         optimizer (torch.nn.Optimizer): Optimizer which scheduler modifies
         lr_constant (float): LR that scheduler warms up to
         warmup_steps (int): Number of steps for linear warm up
-        last_epoch (int): Last step if restarting
+        last_epoch (int): Number of steps already taken minus one when
+                          restarting; -1 (default) for a fresh run
 
     """
 
@@ -237,8 +250,13 @@ class ConstantWithWarmupScheduler(_LRScheduler):
 
     def get_lr(self) -> float:
         """Return learning rate."""
+        # Use ``last_epoch`` (number of ``step()`` calls so far), NOT
+        # ``_step_count``: PyTorch resets ``_step_count`` to 1 in every
+        # constructor, so a continuation scheduler would restart its warmup.
+        # The ``+ 1`` keeps fresh-run LRs identical to the original
+        # ``_step_count``-based values.
         lr = warmup_to_constant_lr(
-            step=self._step_count,
+            step=self.last_epoch + 1,
             warmup_steps=self.warmup_steps,
             lr_constant=self.lr_constant,
         )

@@ -15,8 +15,9 @@ import torch.nn as nn
 from torch.utils.data import Dataset
 
 import yoke.harnesses.trainer as trainer_mod
-from yoke.harnesses.trainer import HarnessTrainer
+from yoke.harnesses.trainer import HarnessTrainer, TrainerHooks
 from yoke.helpers import cli
+from yoke.lr_schedulers import CosineWithWarmupScheduler
 from yoke.utils.builders import build_from_checkpoint
 from yoke.utils.checkpointing import load_model_and_optimizer
 from yoke.utils.parallel import setup_single_process_cpu
@@ -396,3 +397,62 @@ def test_cpu_mode_continuation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     trainer.run()
     assert trainer.epochIDX == 3
     assert (tmp_path / "study007_modelState_epoch0003.pth").exists()
+
+
+def _cosine_lr(
+    optimizer: torch.optim.Optimizer, args: argparse.Namespace, last_epoch: int
+) -> CosineWithWarmupScheduler:
+    """Cosine-with-warmup over 3 epochs of 2 steps, warmup inside epoch 1."""
+    return CosineWithWarmupScheduler(
+        optimizer,
+        anchor_lr=1e-3,
+        terminal_steps=6,
+        warmup_steps=2,
+        num_cycles=0.5,
+        min_fraction=0.1,
+        last_epoch=last_epoch,
+    )
+
+
+def test_cpu_mode_continuation_lr_schedule(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A continued run follows the uninterrupted LR schedule (no warmup restart)."""
+    _no_cuda(monkeypatch)
+
+    def run_recording_lrs(workdir: Path, extra: list[str] | None = None) -> list[float]:
+        """Run a trainer in ``workdir``, returning the LR at each epoch start."""
+        workdir.mkdir(exist_ok=True)
+        monkeypatch.chdir(workdir)
+        lrs: list[float] = []
+        hooks = TrainerHooks(
+            on_epoch_start=lambda t, e: lrs.append(t.optimizer.param_groups[0]["lr"])
+        )
+        HarnessTrainer(
+            _cpu_args(workdir, extra),
+            model_builder=build_from_checkpoint(_TinyLinear, lambda a: {}),
+            dataset_builder=lambda a: (_ArrayData(), _ArrayData()),
+            epoch_fn=train_DDP_array_epoch,
+            scheduler_builder=_cosine_lr,
+            hooks=hooks,
+            resubmit=False,
+            device_type="cpu",
+        ).run()
+        return lrs
+
+    # Uninterrupted: 3 epochs in one cycle.
+    ref_lrs = run_recording_lrs(
+        tmp_path / "ref", ["--total_epochs", "3", "--cycle_epochs", "3"]
+    )
+    assert len(ref_lrs) == 3
+
+    # Interrupted: 2 epochs, then a 1-epoch continuation from the checkpoint.
+    split = tmp_path / "split"
+    first_lrs = run_recording_lrs(split)
+    ckpt = str(split / "study007_modelState_epoch0002.pth")
+    second_lrs = run_recording_lrs(
+        split, ["--total_epochs", "3", "--continuation", "--checkpoint", ckpt]
+    )
+
+    # Epoch 3 must start at the uninterrupted LR, not back at the warmup LR.
+    assert first_lrs + second_lrs == pytest.approx(ref_lrs)

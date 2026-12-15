@@ -1,9 +1,9 @@
 # Bug: Yoke LR schedulers restart their warmup on continuation
 
 Found 2026-11-13 by `yoke-run-doctor` while checking the TPBF smoke run
-(`ro_tpbf_mlp`). Status: **open**.
-It is pre-existing and not specific to CPU mode or the TPBF harness. The fix
-is deferred by the user.
+(`ro_tpbf_mlp`). Status: **fixed** on branch `lr_sched_bugfix`
+(2026-12-15). See "Implementation plan" and "Outcome" at the end.
+It is pre-existing and not specific to CPU mode or the TPBF harness.
 
 ## Summary
 
@@ -182,3 +182,110 @@ IDs) with an LR log line, on rocinante `debug`.
   `skills/yoke-run-doctor/reference/failure_signatures.md`: "loss jumps or
   plateaus at every cycle boundary; LR restarts at warmup".
 - The TPBF harness can then go back to several cycles per study if wanted.
+
+## Implementation plan (2026-12-15, branch `lr_sched_bugfix`)
+
+Checked on 2026-12-15: none of the fix is in the code yet. `get_lr` still uses
+`_step_count` and `compute_last_epoch` still returns `spe * (starting_epoch - 1)`.
+
+### Findings from the open questions
+
+- **`starting_epoch` meaning (Fix step 2):** confirmed. `save_model_and_optimizer`
+  stores the epoch just finished. `load_model_and_optimizer` returns it
+  (`src/yoke/utils/checkpointing.py:413`). `build_from_checkpoint` passes it
+  through (`src/yoke/utils/builders.py:189`). `HarnessTrainer.train` increments
+  it only after `setup` (`src/yoke/harnesses/trainer.py:434`). So at setup it is
+  the number of completed epochs, and `spe * starting_epoch - 1` is correct.
+- **Lightning (Fix step 5):** not affected. `ch_lightning_loderunner` resumes
+  with `trainer.fit(ckpt_path=...)`, which restores the scheduler `state_dict`.
+  In torch 2.14.1 that is all of `__dict__` except the optimizer, so
+  `last_epoch` and `_step_count` are restored together, and `last_epoch + 1`
+  equals the restored `_step_count`. Nothing is counted twice. Its
+  `scheduler_params` don't pass `last_epoch`.
+- **Bespoke scripts (Fix step 4):** every harness except two passes the
+  trainer's `last_epoch` straight to the scheduler, so they are fixed
+  automatically. The exceptions:
+  - `se_DDP_loderunner_finetune_cylex/train_LodeRunner_ddp_cylex.py:371-375`
+    works backwards from `last_epoch` to the epoch number with
+    `last_epoch // train_batches + 1`. After the fix this must be
+    `(last_epoch + 1) // train_batches`, or the frozen-phase LR choice is off
+    by one epoch.
+  - `se_DDP_loderunner_flyerplate/train_LodeRunner_ddp_flyerplate.py:247-250`
+    copies the old formula inline. Replace it with `compute_last_epoch`.
+  - Copies under `applications/harnesses/*/runs/` are past run outputs. Leave
+    them alone.
+- **Old checkpoints:** they need no migration. The checkpoint `epoch` is
+  unchanged, so a continuation from a pre-fix checkpoint jumps to the correct
+  point on the schedule.
+- **Scheduler `state_dict` in checkpoints (Fix step 3):** recommend **not**
+  doing it. Steps 1-2 make the LR a pure function of the step count, which
+  the checkpoint already implies. Saving the state would add a second source
+  of truth plus a fallback path for older checkpoints.
+
+### Files to change, in order
+
+1. `src/yoke/lr_schedulers.py`: in all three `get_lr` methods,
+   `step=self._step_count` becomes `step=self.last_epoch + 1`. Add a comment
+   explaining why `_step_count` can't be used. Update the `last_epoch`
+   docstring entries ("number of steps already taken minus one; -1 for a
+   fresh run").
+2. `src/yoke/utils/builders.py`: `compute_last_epoch` returns
+   `steps_per_epoch * starting_epoch - 1` (a fresh run still gives `-1`).
+   Update its docstring.
+3. `applications/harnesses/se_DDP_loderunner_finetune_cylex/train_LodeRunner_ddp_cylex.py`:
+   the inverse formula and its docstring.
+4. `applications/harnesses/se_DDP_loderunner_flyerplate/train_LodeRunner_ddp_flyerplate.py`:
+   use `compute_last_epoch(starting_epoch, train_batches)`.
+5. Tests:
+   - `tests/test_LRschedulers.py`: parametrized over the three schedulers.
+     (a) A fresh run's LR sequence equals the `*_lr_calc` function at steps
+     1..N. (b) Rebuild with a reloaded optimizer and `last_epoch=k-1`, for k
+     inside the warmup and k inside the decay. The rest of the sequence must
+     equal the uninterrupted one.
+   - `tests/utils/test_builders.py`: `compute_last_epoch(1, 250) == 249`,
+     `compute_last_epoch(3, 250) == 749`.
+   - `tests/harnesses/test_trainer.py:255`: expected `75` becomes `99`
+     (`25 * 4 - 1`).
+   - `tests/harnesses/test_trainer_preflight.py`: a new CPU test next to
+     `test_cpu_mode_continuation` using `CosineWithWarmupScheduler`.
+     Run 3 epochs uninterrupted, then 2 epochs plus a 1-epoch continuation in
+     a separate tmp dir. Assert the final optimizer LR matches, and that the
+     LR at the start of the continuation equals the uninterrupted LR at that
+     step. A new test keeps the existing one unchanged.
+6. Docs:
+   - `dev_plans/known_issues_from_skills_work.md`: add the issue and the date
+     it was fixed.
+   - `skills/yoke-run-doctor/reference/failure_signatures.md`: add the
+     signature "loss jumps or plateaus at every cycle boundary; LR restarts at
+     warmup", noting that it was fixed in yoke as of this branch and showing
+     how to tell from the date whether a run predates the fix.
+   - Set this file's status to **fixed**.
+
+No change to the TPBF CSVs. Going back to several cycles per study is the
+user's call.
+
+### Verification
+
+Run the commands in "Verification" above, plus the reproduction script. The
+expected start LR for cycle 2 is about 5.13e-4, with `last_epoch` 9500.
+`ruff check` / `ruff format --check` also cover the two harness scripts and
+the changed tests. **Not verifiable here:** the TPBF smoke run on rocinante
+`debug`. The user needs to run it.
+
+### Outcome (2026-12-15)
+
+Done as planned; step 3 (saving the scheduler `state_dict`) was skipped, as
+agreed with the user.
+
+- Reproduction script: cycle 2 now starts at `last_epoch 9500`,
+  `lr 5.1319e-4`, equal to the end of cycle 1.
+- The new continuation tests (`tests/test_LRschedulers.py`,
+  `test_cpu_mode_continuation_lr_schedule`) fail on the old code and pass on
+  the new. The fresh-run tests pass on both, which confirms fresh runs are
+  unchanged.
+- Full suite: `pytest -Werror` gives 920 passed. `ruff check`, `ruff check
+  --preview`, and `ruff format --check` are clean on the changed `src` and
+  test files. The `flyerplate` script has 20 ruff errors that were already
+  there (the same count on `main`); they were left alone.
+- **Still to do (user):** the TPBF smoke run on rocinante `debug` with
+  several cycles and an LR log line.
