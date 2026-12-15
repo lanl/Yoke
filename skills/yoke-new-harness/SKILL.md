@@ -105,8 +105,8 @@ use `model_catalog.md`:
   the user confirms it is current, or run `yoke-slurm-template` (on the
   cluster) and resume with its Slurm card.
 - Shell: a `training_shell.tmpl` that runs `python <train_script>
-  @<INPUTFILE>`, plus `--submissionType` / `shell` in
-  `training_input.tmpl` so continuation resubmits correctly.
+  @<INPUTFILE>`. `yoke-start-study` writes `--submissionType` into the
+  rendered input files, so continuation resubmits with the same type.
 
 ### 6. Study design (round 5)
 

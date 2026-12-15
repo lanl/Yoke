@@ -262,7 +262,6 @@ def train_DDP_loderunner_datastep_cylex(
     """
     # Extract data
     start_img, channel_map, end_img, channel_map, Dt = data
-    print("In train_DDP_loderunner_datastep: channel_map =", channel_map)
 
     start_img = start_img.to(device, non_blocking=True)
     Dt = Dt.to(device, non_blocking=True)
@@ -647,6 +646,99 @@ def eval_loderunner_datastep(
     return end_img, pred_img, per_sample_loss
 
 
+def eval_loderunner_2frame_datastep(
+    data: tuple,
+    model: torch.nn.Module,
+    loss_fn: torch.nn.Module,
+    device: torch.device,
+    channel_map: list[int],
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """A single-process evaluation step for the 2-input-frame path.
+
+    Non-DDP counterpart to :func:`eval_DDP_loderunner_2frame_datastep`, used by
+    :func:`yoke.utils.training.epoch.loderunner.eval_loderunner_epoch` for
+    post-training evaluation. ``loss_fn`` is elementwise (``reduction="none"``).
+
+    Args:
+        data (tuple): ``(input_frames, target_frame, lead_times)`` as produced
+            by :class:`LSC_rho2rho_temporal_2frame_DataSet`.
+        model (torch.nn.Module): model to evaluate (``num_input_frames == 2``).
+        loss_fn (torch.nn.Module): elementwise loss function for evaluation.
+        device (torch.device): device index to select.
+        channel_map (list[int]): list of channel indices to use.
+
+    Returns:
+        end_img (torch.Tensor): Ground truth target image.
+        pred_img (torch.Tensor): Predicted target image.
+        per_sample_loss (torch.Tensor): Per-sample loss for the batch.
+    """
+    model.eval()
+
+    input_frames, end_img, lead_times = data
+    input_frames = input_frames.to(device, non_blocking=True)
+    lead_times = lead_times.to(torch.float32).to(device, non_blocking=True)
+    end_img = end_img.to(device, non_blocking=True)
+
+    in_vars = torch.tensor(channel_map).to(device, non_blocking=True)
+    out_vars = torch.tensor(channel_map).to(device, non_blocking=True)
+
+    with torch.no_grad():
+        pred_img = model(input_frames, in_vars, out_vars, lead_times)
+
+    # Elementwise loss, averaged over (channel, height, width) per sample.
+    loss = loss_fn(pred_img, end_img)
+    per_sample_loss = loss.mean(dim=[1, 2, 3])
+
+    return end_img, pred_img, per_sample_loss
+
+
+def eval_loderunner_2frame_lp_datastep(
+    data: tuple,
+    model: torch.nn.Module,
+    loss_fn: torch.nn.Module,
+    device: torch.device,
+    channel_map: list[int],
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """A single-process 2-frame evaluation step using a per-channel ``LpLoss``.
+
+    Non-DDP counterpart to :func:`eval_DDP_loderunner_2frame_lp_datastep`.
+    ``loss_fn`` returns the per-``(B, C)`` norm (``reduction="none"``) and the
+    per-sample value is the mean over the channel axis.
+
+    Args:
+        data (tuple): ``(input_frames, target_frame, lead_times)`` as produced
+            by :class:`LSC_rho2rho_temporal_2frame_DataSet`.
+        model (torch.nn.Module): model to evaluate (``num_input_frames == 2``).
+        loss_fn (torch.nn.Module): per-channel loss returning a ``(B, C)`` tensor
+            (e.g. ``LpLoss(reduction="none")``).
+        device (torch.device): device index to select.
+        channel_map (list[int]): list of channel indices to use.
+
+    Returns:
+        end_img (torch.Tensor): Ground truth target image.
+        pred_img (torch.Tensor): Predicted target image.
+        per_sample_loss (torch.Tensor): Per-sample loss (mean over the channel
+            axis) for the batch.
+    """
+    model.eval()
+
+    input_frames, end_img, lead_times = data
+    input_frames = input_frames.to(device, non_blocking=True)
+    lead_times = lead_times.to(torch.float32).to(device, non_blocking=True)
+    end_img = end_img.to(device, non_blocking=True)
+
+    in_vars = torch.tensor(channel_map).to(device, non_blocking=True)
+    out_vars = torch.tensor(channel_map).to(device, non_blocking=True)
+
+    with torch.no_grad():
+        pred_img = model(input_frames, in_vars, out_vars, lead_times)
+
+    per_channel_loss = loss_fn(pred_img, end_img)  # (B, C)
+    per_sample_loss = per_channel_loss.mean(dim=1)  # (B,)
+
+    return end_img, pred_img, per_sample_loss
+
+
 def eval_loderunner_datastep_cylex(
     data: tuple,
     model: torch.nn.Module,
@@ -847,7 +939,6 @@ def eval_DDP_loderunner_datastep_cylex(
         world_size (int): Total number of DDP processes
 
     """
-    print("starting in eval_DDP_loderunner_datastep")
     # Set model to evaluation mode
     model.eval()
 

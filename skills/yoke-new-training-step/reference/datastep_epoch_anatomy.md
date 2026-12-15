@@ -118,7 +118,7 @@ The loop (copy the structure of `train_DDP_loderunner_multidataset_epoch`):
    (`open(...) if rank == 0 else nullcontext()`).
 3. For `trainbatch_ID, traindata in enumerate(training_data)`: stop at
    `num_train_batches`; call the train datastep; call `LRsched.step()` (every
-   batch); `global_step += 1`; update the EMA if
+   batch, and only `if LRsched is not None`); `global_step += 1`; update the EMA if
    `ema_model is not None and global_step > ema_update_after_step` (on
    `model.module` if wrapped); on rank 0, write the records.
 4. If `epochIDX % train_per_val == 0`: `model.eval()`, run the same loop
@@ -156,8 +156,8 @@ In `src/yoke/utils/training/epoch/loderunner.py`:
 
 - The `"eval"` (non-DDP) entries are used by `eval_loderunner_epoch` for
   post-training evaluation scripts. Give them a datastep with the same
-  contract, or note in the card that non-DDP eval is unsupported. (The
-  existing 2-frame entries point at a 1-step eval datastep.)
+  contract (as `eval_loderunner_2frame_datastep` does for `pli_2frame`), or
+  note in the card that non-DDP eval is unsupported.
 - Don't leave debug `print`s in steps. They run every batch on every rank.
 - `torch.tensor(list_of_ints)` for `in_vars`/`out_vars` must be built on
   `device`.

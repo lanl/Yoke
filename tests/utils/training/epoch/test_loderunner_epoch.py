@@ -278,6 +278,45 @@ def test_train_DDP_loderunner_epoch(
     assert fake_ddp_eval.calls == 0
 
 
+def test_train_DDP_loderunner_epoch_without_scheduler(
+    tmp_path: Path,
+    simple_loaders: tuple[DataLoader, DataLoader],
+    dummy_model_optimizer: tuple[object, torch.optim.Optimizer],
+    loss_fn: object,
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """``LRsched=None`` (no ``scheduler_builder``) trains without a scheduler."""
+    train_loader, val_loader = simple_loaders
+    model, optimizer = dummy_model_optimizer
+
+    fake_ddp_train = DummyEpochStep()
+    monkeypatch.setattr(epoch_mod, "train_DDP_loderunner_datastep", fake_ddp_train)
+    monkeypatch.setattr(epoch_mod, "eval_DDP_loderunner_datastep", DummyEpochStep())
+
+    epoch_mod.train_DDP_loderunner_epoch(
+        training_data=train_loader,
+        validation_data=val_loader,
+        num_train_batches=2,
+        num_val_batches=1,
+        model=model,
+        channel_map=[0],
+        optimizer=optimizer,
+        loss_fn=loss_fn,
+        LRsched=None,
+        epochIDX=1,
+        train_per_val=1,
+        train_rcrd_filename=str(tmp_path / "train_<epochIDX>.csv"),
+        val_rcrd_filename=str(tmp_path / "val_<epochIDX>.csv"),
+        device=torch.device("cpu"),
+        rank=0,
+        world_size=1,
+        dataset="pli",
+    )
+
+    assert fake_ddp_train.calls == 2
+    assert (tmp_path / "train_0001.csv").exists()
+
+
 def test_train_DDP_loderunner_epoch_cylex_uses_batch_channel_map(
     tmp_path: Path,
     monkeypatch: MonkeyPatch,
@@ -528,6 +567,48 @@ def test_eval_loderunner_epoch_uses_inference_mode(
     )
 
     assert modes == [True]
+
+
+@pytest.mark.parametrize(
+    "dataset, step_name",
+    [
+        ("pli_2frame", "eval_loderunner_2frame_datastep"),
+        ("pli_2frame_lp", "eval_loderunner_2frame_lp_datastep"),
+    ],
+)
+def test_eval_loderunner_epoch_2frame_dispatch(
+    tmp_path: Path, monkeypatch: MonkeyPatch, dataset: str, step_name: str
+) -> None:
+    """Non-DDP 2-frame eval entries use the 2-frame datasteps, not the 1-step one."""
+    assert epoch_mod.DATASTEP_FN[dataset]["eval"] == step_name
+
+    # Record the input shape each step sees; a 2-frame batch is (B, 2, C, H, W).
+    seen: list[tuple[str, tuple]] = []
+
+    def recording_step(name: str) -> object:
+        def step(data: tuple, *args: object) -> tuple[None, None, torch.Tensor]:
+            seen.append((name, tuple(data[0].shape)))
+            return None, None, torch.tensor([0.5])
+
+        return step
+
+    monkeypatch.setattr(epoch_mod, step_name, recording_step(step_name))
+    monkeypatch.setattr(epoch_mod, "eval_loderunner_datastep", recording_step("1-step"))
+
+    sample = (torch.zeros((2, 1, 2, 2)), torch.zeros((1, 2, 2)), torch.ones(2))
+    epoch_mod.eval_loderunner_epoch(
+        testing_data=DataLoader([sample, sample], batch_size=1),
+        num_test_batches=2,
+        model=nn.Linear(1, 1),
+        channel_map=[0],
+        loss_fn=nn.MSELoss(reduction="none"),
+        epochIDX=1,
+        test_rcrd_filename=str(tmp_path / "test.csv"),
+        device=torch.device("cpu"),
+        dataset=dataset,
+    )
+
+    assert seen == [(step_name, (1, 2, 1, 2, 2))] * 2
 
 
 class _CountingEMA:

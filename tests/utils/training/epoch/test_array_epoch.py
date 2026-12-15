@@ -382,3 +382,40 @@ def test_train_ddp_array_epoch_with_validation(
     assert ve == "2"
     assert vb == "0"
     assert float(vl) == pytest.approx(0.4)
+
+
+def test_train_ddp_array_epoch_without_scheduler(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``LRsched=None`` trains without a scheduler instead of crashing.
+
+    ``HarnessTrainer``'s ``scheduler_builder`` defaults to ``None``, so a
+    harness that omits it passes ``LRsched=None`` to the epoch function.
+    """
+    monkeypatch.setattr(
+        ao,
+        "train_DDP_array_datastep",
+        lambda *args, **kwargs: (None, None, torch.tensor([0.3])),
+    )
+
+    ao.train_DDP_array_epoch(
+        ["x", "y"],
+        [],
+        num_train_batches=2,
+        num_val_batches=0,
+        model=nn.Identity(),
+        optimizer=object(),
+        loss_fn=object(),
+        LRsched=None,
+        epochIDX=1,
+        train_per_val=3,
+        train_rcrd_filename=str(tmp_path / "train_<epochIDX>.csv"),
+        val_rcrd_filename=str(tmp_path / "val_<epochIDX>.csv"),
+        device=torch.device("cpu"),
+        rank=0,
+        world_size=1,
+    )
+
+    # Header plus one loss row for each of the two training batches.
+    lines = (tmp_path / "train_0001.csv").read_text().strip().splitlines()
+    assert len(lines) == 3

@@ -1,5 +1,8 @@
 # Agent Skills, Phase 2: From "I Have Data" to a Submitted Run
 
+**Status: complete (2026-12-15).** Steps 1–11 are done, including the
+rehearsals on the SLURM machine (see "Implementation status").
+
 ## Revision history
 
 - **Rev 1** (2026-11-10): initial draft. Follows
@@ -518,8 +521,8 @@ done and tested.
 
 ## Implementation status (2026-11-11)
 
-Steps 1–10 are implemented. Step 11 (rehearsals) is **not done**: it needs the
-user, a fresh session, and the HPC machine.
+Steps 1–10 are implemented. Step 11 (rehearsals) was done later by the user,
+on the SLURM machine (recorded 2026-12-15).
 
 Changes from the plan:
 

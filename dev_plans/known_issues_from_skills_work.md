@@ -1,10 +1,13 @@
 # Known Issues Found While Writing the Agent Skills
 
-Problems in existing Yoke code and docs, found on 2026-11-10 while building
-`skills/`. Unless marked FIXED, they are still open. Each was confirmed by reading the source. The skill
-docs warn agents about issues 1–4, so update those notes when an issue is fixed.
+**Status: complete (2026-12-15).** Every issue below is fixed. The last open
+ones (1–6 and 10) were closed by `dev_plans/finish_known_issues.md`, and the
+skill notes that warned about them were updated at the same time.
 
-## 1. Diffusion training steps hard-code channels 0–7
+Problems in existing Yoke code and docs, found on 2026-11-10 while building
+`skills/`. Each was confirmed by reading the source.
+
+## 1. Diffusion training steps hard-code channels 0–7 — FIXED 2026-12-15
 
 - **Where:** `src/yoke/utils/training/datastep/diff_loderunner.py:58`
   (`train_diffusion_loderunner_datastep`) and `:126`
@@ -19,8 +22,13 @@ docs warn agents about issues 1–4, so update those notes when an issue is fixe
   the model.
 - **Skill note to update:** "diffusion loderunner" section of
   `skills/shared/batch_contracts.md`.
+- **Fix:** both train steps now pass the given `in_vars`/`out_vars` to the
+  model, as the eval steps already did. Tests with a channel subset are in
+  `tests/utils/training/datastep/test_diff_loderunner_datastep.py`. The
+  scheduled-sampling steps still fix channels 0–7, but they take no
+  `in_vars` argument, so that is a design limit (noted in the skill docs).
 
-## 2. Non-DDP 2-frame eval entries in `DATASTEP_FN` point at the 1-step step
+## 2. Non-DDP 2-frame `DATASTEP_FN` eval entries used the 1-step step — FIXED 2026-12-15
 
 - **Where:** `src/yoke/utils/training/epoch/loderunner.py:64` and `:69`.
   These are the `"eval"` entries of `"pli_2frame"` and `"pli_2frame_lp"`.
@@ -35,8 +43,12 @@ docs warn agents about issues 1–4, so update those notes when an issue is fixe
 - **Skill notes to update:** "The `DATASTEP_FN` table" caveat in
   `skills/shared/batch_contracts.md`, and "Gotchas" in
   `skills/yoke-new-training-step/reference/datastep_epoch_anatomy.md`.
+- **Fix:** new `eval_loderunner_2frame_datastep` and
+  `eval_loderunner_2frame_lp_datastep`, with the two `"eval"` entries pointing
+  at them. Tests are in `test_loderunner_datastep.py` and
+  `test_loderunner_epoch.py`, and `batch_contracts.md` has the new rows.
 
-## 3. Debug `print` in the cylex training step
+## 3. Debug `print` in the cylex training step — FIXED 2026-12-15
 
 - **Where:** `src/yoke/utils/training/datastep/loderunner.py:265`
   (`train_DDP_loderunner_datastep_cylex`).
@@ -44,8 +56,10 @@ docs warn agents about issues 1–4, so update those notes when an issue is fixe
   runs on every batch on every rank. The message also names the wrong
   function.
 - **Fix idea:** delete it, or use `yoke.helpers.logger` at debug level.
+- **Fix:** deleted, along with a second one found in
+  `eval_DDP_loderunner_datastep_cylex`.
 
-## 4. Shell-submitted harnesses resubmit continuations as SLURM
+## 4. Shell-submitted harnesses resubmit continuations as SLURM — FIXED 2026-12-15
 
 - **Where:** `src/yoke/harnesses/trainer.py:480` reads
   `getattr(self.args, "submissionType", "slurm")`. The flag is declared in
@@ -61,8 +75,14 @@ docs warn agents about issues 1–4, so update those notes when an issue is fixe
 - **Skill notes to update:** the "Submission template" section of
   `skills/yoke-new-harness/reference/study_csv_and_templates.md`, and step 5
   of `skills/yoke-new-harness/SKILL.md`.
+- **Fix:** `HarnessStudy._with_submission_type` appends `--submissionType
+  <type>` to `studyNNN_START.input` and the study's `training_input.tmpl`,
+  unless the template already sets it. Restart inputs inherit it. Tests are in
+  `tests/harnesses/test_base.py`. Study directories created before the fix
+  still need the line added by hand; the skill notes (and
+  `yoke-run-doctor`'s failure signatures) say so.
 
-## 5. `AGENTS.md` claims optional blocks work in submission templates
+## 5. `AGENTS.md` claimed optional blocks in submission templates — FIXED 2026-12-15
 
 - **Where:** `AGENTS.md` §4 ("A submission template ... with conditional
   blocks") and §5 ("single template per artifact with conditional blocks").
@@ -75,11 +95,17 @@ docs warn agents about issues 1–4, so update those notes when an issue is fixe
 - **Fix idea:** either correct the `AGENTS.md` wording, or render the
   submission template through `render_template` too. In that case also note
   that unknown `optional:` keys drop their block.
+- **Fix:** docs only, as decided with the user. `AGENTS.md` §4 and §5 now say
+  that the blocks work in `training_input.tmpl` and the evaluation templates,
+  and that the submission script gets plain `<KEY>` substitution.
 
-## 6. `AGENTS.md` line lengths
+## 6. `AGENTS.md` line lengths — FIXED 2026-12-15
 
 - Most existing `AGENTS.md` lines exceed the 89-character limit used elsewhere
   in the repo. This is cosmetic. Reflow the file if anyone touches it broadly.
+- **Fix:** prose reflowed to 89 columns, with no wording changes. The layout
+  tree and the skills table stay wider, because wrapping them would be
+  unnatural.
 
 ## 7. Loss not moved to the training device — FIXED 2026-11-11
 
@@ -112,7 +138,7 @@ docs warn agents about issues 1–4, so update those notes when an issue is fixe
 - **Fix:** skip lines starting with `epoch` before parsing. Test in
   `tests/plots/test_loss_curves.py`. Found during the TPBF harness work.
 
-## 10. `train_DDP_array_epoch` needs a scheduler
+## 10. `train_DDP_array_epoch` needs a scheduler — FIXED 2026-12-15
 
 - **Where:** `src/yoke/utils/training/epoch/array_output.py:165`.
 - **What:** it calls `LRsched.step()` every batch, but `HarnessTrainer`'s
@@ -120,7 +146,10 @@ docs warn agents about issues 1–4, so update those notes when an issue is fixe
   with `AttributeError` on the first batch.
 - **Fix idea:** skip the step when `LRsched is None` (as other epoch
   functions may need too). Until then, array harnesses must pass a
-  `scheduler_builder`. Open.
+  `scheduler_builder`.
+- **Fix:** all eight per-batch `LRsched.step()` calls in
+  `yoke.utils.training.epoch` now run only when `LRsched is not None`. Tests
+  cover `train_DDP_array_epoch` and `train_DDP_loderunner_epoch`.
 
 ## 11. LR schedulers restarted their warmup on continuation — FIXED 2026-12-15
 
@@ -134,7 +163,7 @@ docs warn agents about issues 1–4, so update those notes when an issue is fixe
   `se_DDP_loderunner_finetune_cylex` and `se_DDP_loderunner_flyerplate`
   scripts were updated to match. Tests are in `tests/test_LRschedulers.py`,
   `tests/utils/test_builders.py`, and `tests/harnesses/`. Branch
-  `lr_sched_bugfix`. Details: `dev_plans/lr_scheduler_continuation_bug.md`.
+  `lr_sched_bugfix`, PR #120.
 
 ## Decision recorded: optional reader dependencies
 

@@ -93,9 +93,12 @@ used).
 For `shell` submission, the script is run with `source`. Its job is to run
 `python <train_script> @<INPUTFILE>` (see
 `applications/harnesses/moving_mnist/training_shell.tmpl`). Continuation
-resubmits with the type in `args.submissionType`, which defaults to `slurm`.
-The flag comes from `yoke.helpers.cli.add_default_args`, so a shell harness
-must add `--submissionType` / `shell` to `training_input.tmpl`.
+resubmits with the type in `args.submissionType` (declared by
+`yoke.helpers.cli.add_default_args`, default `slurm`). `HarnessStudy` appends
+`--submissionType <type>` to `studyNNN_START.input` and to the study's
+`training_input.tmpl`, unless the template already sets it, so restarts keep
+the type given to `yoke-start-study`. Studies created before this was added
+(2026-12-15) need the line in `training_input.tmpl` by hand.
 
 ## What happens at study creation (`HarnessStudy.run_study`)
 
