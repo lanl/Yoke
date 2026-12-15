@@ -1,10 +1,12 @@
 """Tests for yoke.harnesses.base.HarnessStudy."""
 
+import argparse
 from pathlib import Path
 
 import pytest
 
 from yoke.harnesses.base import HarnessStudy
+from yoke.helpers import cli
 
 
 def test_slurm_continuation_setup(
@@ -341,6 +343,90 @@ def test_generate_then_continuation_roundtrip(
     assert "0004" in restart_submit
     assert "<INPUTFILE>" not in restart_submit
     assert "<epochIDX>" not in restart_submit
+
+
+def _run_dryrun_study(harness_dir: Path, submission_type: str) -> Path:
+    """Render study 1 of a test harness with ``--dryrun`` and return its dir.
+
+    Args:
+        harness_dir (Path): Harness directory; must be the working directory.
+        submission_type (str): Submission system to render for.
+
+    Returns:
+        Path: The rendered ``runs/study_001`` directory.
+    """
+    harness = HarnessStudy(
+        rundir="./runs",
+        template_dir=".",
+        cp_file="cp_files.txt",
+        submission_type=submission_type,
+        dryrun=True,
+    )
+    for study in harness.load_hyperparameters("hyperparameters.csv"):
+        harness.run_study(study)
+    return harness_dir / "runs" / "study_001"
+
+
+def _parsed_submission_type(input_path: Path) -> str:
+    """Parse ``input_path`` as a train script would and return its submission type.
+
+    Args:
+        input_path (Path): Rendered ``@``-file to parse.
+
+    Returns:
+        str: The parsed ``--submissionType`` value.
+    """
+    parser = argparse.ArgumentParser(fromfile_prefix_chars="@")
+    parser = cli.add_default_args(parser=parser)
+    # The test template's other arguments belong to the train script.
+    args, _ = parser.parse_known_args([f"@{input_path}"])
+    return args.submissionType
+
+
+@pytest.mark.parametrize("submission_type", ["slurm", "shell"])
+def test_submission_type_carried_into_inputs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    submission_type: str,
+) -> None:
+    """The study's submission type reaches the first and the restart inputs.
+
+    Without it, the train script falls back to ``slurm`` on continuation and a
+    shell study would resubmit itself with ``sbatch``.
+    """
+    harness_dir = tmp_path / "harness"
+    harness_dir.mkdir()
+    _write_single_template_harness(harness_dir, submission_type)
+    monkeypatch.chdir(harness_dir)
+
+    study_dir = _run_dryrun_study(harness_dir, submission_type)
+    start_input = study_dir / "study001_START.input"
+    assert _parsed_submission_type(start_input) == submission_type
+
+    # continuation_setup copies the study template into each restart input.
+    monkeypatch.chdir(study_dir)
+    HarnessStudy.continuation_setup("model.pth", 1, 3, submission_type)
+    restart_input = study_dir / "study001_restart_training_epoch0004.input"
+    assert _parsed_submission_type(restart_input) == submission_type
+    assert restart_input.read_text().count("--submissionType") == 1
+
+
+def test_submission_type_not_duplicated(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A template that already sets ``--submissionType`` is left unchanged."""
+    harness_dir = tmp_path / "harness"
+    harness_dir.mkdir()
+    _write_single_template_harness(harness_dir, "shell")
+    tmpl = harness_dir / "training_input.tmpl"
+    tmpl.write_text(tmpl.read_text() + "--submissionType\nshell\n")
+    monkeypatch.chdir(harness_dir)
+
+    study_dir = _run_dryrun_study(harness_dir, "shell")
+
+    for name in ("study001_START.input", "training_input.tmpl"):
+        assert (study_dir / name).read_text().count("--submissionType") == 1
 
 
 @pytest.mark.parametrize("submission_type", ["slurm", "shell"])

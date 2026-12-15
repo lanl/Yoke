@@ -135,8 +135,10 @@ any resubmission is run by the user.
      Look at the end of that cycle's `.out`/`.err` for `sbatch: error`.
      Compute nodes at some sites can't submit, or the account is out of hours.
   3. `--submissionType` mismatch: a shell-submitted study resubmits with
-     `sbatch` unless its input file passes `--submissionType shell` (known
-     issue 4 in `dev_plans/known_issues_from_skills_work.md`).
+     `sbatch` unless its input file passes `--submissionType shell`.
+     `yoke-start-study` writes the flag into the input files for studies
+     created from 2026-12-15; older study directories may lack it (check
+     the study's `training_input.tmpl`).
 - **Propose:** fix the cause, then give the user the command to submit the
   existing restart script: `cd runs/study_NNN && sbatch
   studyNNN_restart_training_epochMMMM.slurm`.
@@ -190,8 +192,8 @@ command; do not run it, because it writes files inside `runs/`.
   continuation job (every `cycle_epochs`), and a logged LR restarts at the
   warmup value instead of continuing to fall.
 - **Cause:** the LR scheduler restarting its warmup on continuation. Yoke
-  had this bug until it was fixed on 2026-12-15 (branch `lr_sched_bugfix`, see
-  `dev_plans/lr_scheduler_continuation_bug.md`). A run whose yoke install
+  had this bug until it was fixed on 2026-12-15 (branch `lr_sched_bugfix`,
+  PR #120). A run whose yoke install
   predates the fix, and that ran more than one cycle, trained with a sawtooth
   LR. Check the install date or commit, and whether
   `src/yoke/lr_schedulers.py` still uses `_step_count` in `get_lr`.

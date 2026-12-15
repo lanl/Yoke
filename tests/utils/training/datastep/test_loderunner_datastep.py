@@ -17,6 +17,8 @@ from yoke.utils.training.datastep.loderunner import (
     eval_scheduled_loderunner_datastep,
     eval_DDP_loderunner_datastep,
     eval_loderunner_datastep_cylex,
+    eval_loderunner_2frame_datastep,
+    eval_loderunner_2frame_lp_datastep,
     train_DDP_loderunner_datastep_cylex,
     eval_DDP_loderunner_datastep_cylex,
     train_DDP_loderunner_2frame_datastep,
@@ -424,6 +426,48 @@ def test_eval_DDP_loderunner_2frame_lp_datastep(
         assert torch.allclose(all_losses[:B], per_bc.mean(dim=1))
     else:
         assert all_losses is None
+
+
+def test_eval_loderunner_2frame_datastep(
+    device: torch.device, loss_fn: nn.Module
+) -> None:
+    """The non-DDP 2-frame eval step feeds both frames and averages per sample."""
+    model = DummyTwoFrameModel()
+    B, T, C, H, W = 2, 2, 1, 2, 2
+    input_frames = torch.zeros((B, T, C, H, W))
+    target = torch.zeros((B, C, H, W))
+    lead_times = torch.ones((B, 2), dtype=torch.float64)
+
+    end_img, pred_img, per_sample = eval_loderunner_2frame_datastep(
+        (input_frames, target, lead_times), model, loss_fn, device, [0]
+    )
+
+    assert torch.equal(end_img, target)
+    assert torch.equal(pred_img, target + 1.0)
+    # MSE of (pred - target) = 1.0 for every element.
+    assert per_sample.shape == (B,)
+    assert torch.allclose(per_sample, torch.ones(B))
+    assert not pred_img.requires_grad
+
+
+def test_eval_loderunner_2frame_lp_datastep(
+    device: torch.device, lp_loss_fn: nn.Module
+) -> None:
+    """The non-DDP 2-frame Lp eval step returns the channel-mean of the norm."""
+    model = DummyTwoFrameModel()
+    B, T, C, H, W = 2, 2, 3, 2, 2
+    input_frames = torch.randn((B, T, C, H, W))
+    target = torch.randn((B, C, H, W))
+    lead_times = torch.ones((B, 2))
+
+    end_img, pred_img, per_sample = eval_loderunner_2frame_lp_datastep(
+        (input_frames, target, lead_times), model, lp_loss_fn, device, [0, 1, 2]
+    )
+
+    assert torch.equal(end_img, target)
+    assert torch.allclose(pred_img, input_frames.mean(dim=1) + 1.0)
+    assert per_sample.shape == (B,)
+    assert torch.allclose(per_sample, lp_loss_fn(pred_img, target).mean(dim=1))
 
 
 def test_eval_loderunner_datastep(device: torch.device, loss_fn: nn.Module) -> None:

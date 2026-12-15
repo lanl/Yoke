@@ -188,6 +188,30 @@ class HarnessStudy:
 
         return "".join(rendered)
 
+    def _with_submission_type(self, rendered_input: str) -> str:
+        """Append ``--submissionType <type>`` to a rendered training input.
+
+        The train script reads ``--submissionType`` (declared by
+        :func:`yoke.helpers.cli.add_default_args`, default ``slurm``) when it
+        resubmits a continuation. The rendered input file is the only channel
+        from ``yoke-start-study`` to the train script, so the type is written
+        there; otherwise a shell study would resubmit its continuations with
+        ``sbatch``. The input files hold one argument per line, so the flag
+        and its value go on separate lines. Templates that already set the
+        flag are left as they are.
+
+        Args:
+            rendered_input (str): Rendered contents of a training input file.
+
+        Returns:
+            str: The input contents, ending with the submission-type argument.
+        """
+        if "--submissionType" in rendered_input:
+            return rendered_input
+        if rendered_input and not rendered_input.endswith("\n"):
+            rendered_input += "\n"
+        return f"{rendered_input}--submissionType\n{self.submission_type}\n"
+
     def copy_files(self, study_dir: Path) -> None:
         """Copy the files listed in ``cp_file`` into the study directory.
 
@@ -221,7 +245,9 @@ class HarnessStudy:
         study.pop("CONTINUATION", None)
 
         # Render input and submission templates
-        input_rendered = self.render_template(self.input_template, study)
+        input_rendered = self._with_submission_type(
+            self.render_template(self.input_template, study)
+        )
         submit_rendered = self._render_submission_template(study)
 
         # Modify START files with substitutions
@@ -251,7 +277,9 @@ class HarnessStudy:
         study["CONTINUATION"] = True
 
         # Render input and submission templates
-        input_rendered = self.render_template(self.input_template, study)
+        input_rendered = self._with_submission_type(
+            self.render_template(self.input_template, study)
+        )
         submit_rendered = self._render_submission_template(study)
 
         # Modify template files with substitutions

@@ -39,6 +39,8 @@ from `data`, in order.
 | loderunner 2-frame | `yoke.utils.training.datastep.loderunner.eval_DDP_loderunner_2frame_datastep` | `input_frames, end_img, lead_times` |
 | loderunner 2-frame | `yoke.utils.training.datastep.loderunner.train_DDP_loderunner_2frame_lp_datastep` | `input_frames, end_img, lead_times` |
 | loderunner 2-frame | `yoke.utils.training.datastep.loderunner.eval_DDP_loderunner_2frame_lp_datastep` | `input_frames, end_img, lead_times` |
+| loderunner 2-frame | `yoke.utils.training.datastep.loderunner.eval_loderunner_2frame_datastep` | `input_frames, end_img, lead_times` |
+| loderunner 2-frame | `yoke.utils.training.datastep.loderunner.eval_loderunner_2frame_lp_datastep` | `input_frames, end_img, lead_times` |
 | loderunner 2-frame varchan | `yoke.utils.training.datastep.loderunner.train_DDP_loderunner_2frame_varchan_datastep` | `input_frames, end_img, lead_times, channel_map, dataset_id` |
 | loderunner 2-frame varchan | `yoke.utils.training.datastep.loderunner.eval_DDP_loderunner_2frame_varchan_datastep` | `input_frames, end_img, lead_times, channel_map, dataset_id` |
 | diffusion loderunner | `yoke.utils.training.datastep.diff_loderunner.train_diffusion_loderunner_datastep` | `x, y_tau, noise, lead_times, tau` |
@@ -126,6 +128,8 @@ cannot be used with `HarnessTrainer`.
     over batch and channel; record the mean over channel.
 - Epoch function: **`train_DDP_loderunner_epoch`** with
   `epoch_kwargs={"channel_map": [...], "dataset": "pli_2frame_lp"}`.
+  Single-process evaluation scripts use `eval_loderunner_epoch` with the
+  same `dataset` tag.
 - Example dataset: `yoke.datasets.lsc_dataset.LSC_rho2rho_temporal_2frame_DataSet`.
 
 ### loderunner 2-frame varchan — `(input_frames, end_img, lead_times, channel_map, dataset_id)`
@@ -151,9 +155,8 @@ cannot be used with `HarnessTrainer`.
 - Epoch function: `yoke.utils.training.epoch.diff_loderunner.train_DDP_diffusion_loderunner_epoch`,
   which also needs `in_vars`/`out_vars`; the existing harness wraps it
   (`run_epoch` in `applications/harnesses/ch_DDP_diffLDR/train_DDP_diffLDR.py`).
-- Note: the DDP train datastep currently builds its own `vars` for channels
-  0–7 rather than using `in_vars`/`out_vars`. Check before reusing it with a
-  different channel count.
+- All four datasteps pass `in_vars`/`out_vars` to the model, so any channel
+  count or subset works if the harness builds the index tensors to match.
 
 ### lsc reward — `(state_y, stateH, targetH, reward)`
 
@@ -180,10 +183,6 @@ them; the functions must therefore be imported in that module and listed in
 its `__all__`). Current keys: `pli`, `pli_2frame`, `pli_2frame_lp`, `cylex`.
 An unknown key raises `ValueError("Unsupported dataset: ...")`.
 
-Caveat: the `eval` (non-DDP) entries for `pli_2frame` and `pli_2frame_lp`
-point at the 1-step `eval_loderunner_datastep`, so `eval_loderunner_epoch`
-does not work for 2-frame data as is.
-
 ## Matching a new dataset
 
 1. Write down the tuple the dataset will return (names, shapes without `B`,
@@ -208,3 +207,4 @@ does not work for 2-frame data as is.
   the multidataset epoch adds `, dataset`.
 - Validation runs when `epochIDX % train_per_val == 0`.
 - `LRsched.step()` is called after every training batch, not every epoch.
+  It is skipped when `LRsched` is `None` (no `scheduler_builder`).

@@ -119,9 +119,9 @@ def test_train_diffusion_loderunner_datastep(
     # MSE((y_tau+1) - noise) = 0 since both are ones
     assert per_loss.shape == (B,)
     assert torch.allclose(per_loss, torch.zeros(B))
-    # datastep hardcodes the 8-variable index tensor for in/out vars
-    assert torch.equal(model.last_kwargs["in_vars"], torch.arange(8))
-    assert torch.equal(model.last_kwargs["out_vars"], torch.arange(8))
+    # train passes the provided in/out vars through to the model
+    assert torch.equal(model.last_kwargs["in_vars"], in_vars)
+    assert torch.equal(model.last_kwargs["out_vars"], out_vars)
 
 
 @pytest.mark.parametrize("rank", [0, 1])
@@ -198,3 +198,33 @@ def test_eval_DDP_diffusion_loderunner_datastep(
         assert all_losses.shape == (world_size * B,)
     else:
         assert all_losses is None
+
+
+@pytest.mark.parametrize("ddp", [False, True])
+def test_train_diffusion_datasteps_use_channel_subset(
+    ddp: bool, device: torch.device, loss_fn: nn.Module
+) -> None:
+    """A non-default channel subset reaches the model in both train steps.
+
+    The train steps once ignored ``in_vars``/``out_vars`` and always passed
+    channels 0-7, so a model on another channel set silently trained on the
+    wrong indices.
+    """
+    model = DummyDiffusionModel()
+    optimizer = optim.SGD(model.parameters(), lr=0.1)
+    B, C, H, W = 2, 2, 2, 2
+    data = _make_batch(B, C, H, W)
+    in_vars = torch.tensor([1, 3])
+    out_vars = torch.tensor([3])
+
+    if ddp:
+        train_DDP_diffusion_loderunner_datastep(
+            data, model, optimizer, loss_fn, device, 0, 1, in_vars, out_vars
+        )
+    else:
+        train_diffusion_loderunner_datastep(
+            data, model, optimizer, loss_fn, device, in_vars, out_vars
+        )
+
+    assert torch.equal(model.last_kwargs["in_vars"], in_vars)
+    assert torch.equal(model.last_kwargs["out_vars"], out_vars)

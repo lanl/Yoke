@@ -128,7 +128,7 @@ def train_DDP_diffusion_loderunner_epoch(
     model: torch.nn.Module,
     optimizer: torch.optim.Optimizer,
     loss_fn: torch.nn.Module,
-    LRsched: torch.optim.lr_scheduler._LRScheduler,
+    LRsched: torch.optim.lr_scheduler._LRScheduler | None,
     epochIDX: int,
     train_per_val: int,
     train_rcrd_filename: str,
@@ -154,6 +154,7 @@ def train_DDP_diffusion_loderunner_epoch(
         loss_fn (torch.nn.Module): loss function for training set
         LRsched (torch.optim.lr_scheduler._LRScheduler): Learning-rate scheduler called
                                                          every training step.
+                                                         ``None`` means no scheduler.
         epochIDX (int): Index of current training epoch
         train_per_val (int): Number of Training epochs between each validation
         train_rcrd_filename (str): Name of CSV file to save training sample stats to
@@ -193,7 +194,8 @@ def train_DDP_diffusion_loderunner_epoch(
             )
 
             # Increment the learning-rate scheduler
-            LRsched.step()
+            if LRsched is not None:
+                LRsched.step()
 
             # Save training record (rank 0 only)
             if rank == 0:

@@ -10,6 +10,8 @@ from yoke.utils.training.datastep.loderunner import (
     train_loderunner_datastep,
     eval_loderunner_datastep,
     eval_loderunner_datastep_cylex,
+    eval_loderunner_2frame_datastep,
+    eval_loderunner_2frame_lp_datastep,
     train_scheduled_loderunner_datastep,
     eval_scheduled_loderunner_datastep,
     train_DDP_loderunner_datastep,
@@ -33,6 +35,8 @@ __all__ = [
     "train_loderunner_datastep",
     "eval_loderunner_datastep",
     "eval_loderunner_datastep_cylex",
+    "eval_loderunner_2frame_datastep",
+    "eval_loderunner_2frame_lp_datastep",
     "train_scheduled_loderunner_datastep",
     "eval_scheduled_loderunner_datastep",
     "train_DDP_loderunner_datastep",
@@ -62,12 +66,12 @@ DATASTEP_FN = {
     "pli_2frame": {
         "train_ddp": "train_DDP_loderunner_2frame_datastep",
         "eval_ddp": "eval_DDP_loderunner_2frame_datastep",
-        "eval": "eval_loderunner_datastep",
+        "eval": "eval_loderunner_2frame_datastep",
     },
     "pli_2frame_lp": {
         "train_ddp": "train_DDP_loderunner_2frame_lp_datastep",
         "eval_ddp": "eval_DDP_loderunner_2frame_lp_datastep",
-        "eval": "eval_loderunner_datastep",
+        "eval": "eval_loderunner_2frame_lp_datastep",
     },
     "cylex": {
         "train_ddp": "train_DDP_loderunner_datastep_cylex",
@@ -192,7 +196,7 @@ def train_scheduled_loderunner_epoch(
     validation_data: torch.utils.data.DataLoader,
     model: torch.nn.Module,
     optimizer: torch.optim.Optimizer,
-    LRsched: torch.optim.lr_scheduler._LRScheduler,
+    LRsched: torch.optim.lr_scheduler._LRScheduler | None,
     loss_fn: torch.nn.Module,
     epochIDX: int,
     train_per_val: int,
@@ -212,6 +216,7 @@ def train_scheduled_loderunner_epoch(
         optimizer (torch.optim.Optimizer): optimizer for training set.
         LRsched (torch.optim.lr_scheduler._LRScheduler): Learning-rate scheduler called
                                                          every training step.
+                                                         ``None`` means no scheduler.
         loss_fn (torch.nn.Module): loss function for training set.
         epochIDX (int): Index of current training epoch.
         train_per_val (int): Number of training epochs between each validation.
@@ -245,7 +250,8 @@ def train_scheduled_loderunner_epoch(
             )
 
             # Increment the learning-rate scheduler
-            LRsched.step()
+            if LRsched is not None:
+                LRsched.step()
 
             # Save batch records to the training record file
             batch_records = np.column_stack(
@@ -296,7 +302,7 @@ def train_LRsched_loderunner_epoch(
     optimizer: torch.optim.Optimizer,
     loss_fn: torch.nn.Module,
     epochIDX: int,
-    LRsched: torch.optim.lr_scheduler._LRScheduler,
+    LRsched: torch.optim.lr_scheduler._LRScheduler | None,
     train_per_val: int,
     train_rcrd_filename: str,
     val_rcrd_filename: str,
@@ -314,6 +320,7 @@ def train_LRsched_loderunner_epoch(
         loss_fn (torch.nn.Module): loss function for training set
         LRsched (torch.optim.lr_scheduler._LRScheduler): Learning-rate scheduler called
                                                          every training step.
+                                                         ``None`` means no scheduler.
         epochIDX (int): Index of current training epoch
         train_per_val (int): Number of Training epochs between each validation
         train_rcrd_filename (str): Name of CSV file to save training sample stats to
@@ -343,7 +350,8 @@ def train_LRsched_loderunner_epoch(
             )
 
             # Increment the learning-rate scheduler
-            LRsched.step()
+            if LRsched is not None:
+                LRsched.step()
 
             if verbose:
                 endTime = time.time()
@@ -405,7 +413,7 @@ def train_DDP_loderunner_epoch(
     model: torch.nn.Module,
     optimizer: torch.optim.Optimizer,
     loss_fn: torch.nn.Module,
-    LRsched: torch.optim.lr_scheduler._LRScheduler,
+    LRsched: torch.optim.lr_scheduler._LRScheduler | None,
     epochIDX: int,
     train_per_val: int,
     train_rcrd_filename: str,
@@ -437,6 +445,7 @@ def train_DDP_loderunner_epoch(
         loss_fn (torch.nn.Module): loss function for training set
         LRsched (torch.optim.lr_scheduler._LRScheduler): Learning-rate scheduler called
                                                          every training step.
+                                                         ``None`` means no scheduler.
         epochIDX (int): Index of current training epoch
         train_per_val (int): Number of Training epochs between each validation
         train_rcrd_filename (str): Name of CSV file to save training sample stats to
@@ -512,7 +521,8 @@ def train_DDP_loderunner_epoch(
                 )
 
             # Increment the learning-rate scheduler
-            LRsched.step()
+            if LRsched is not None:
+                LRsched.step()
 
             # Advance the global optimizer-step counter and, once past the
             # warmup start, update the EMA shadow model. Ordering matches the
@@ -683,7 +693,7 @@ def train_DDP_loderunner_multidataset_epoch(
     model: torch.nn.Module,
     optimizer: torch.optim.Optimizer,
     loss_fn: torch.nn.Module,
-    LRsched: torch.optim.lr_scheduler._LRScheduler,
+    LRsched: torch.optim.lr_scheduler._LRScheduler | None,
     epochIDX: int,
     train_per_val: int,
     train_rcrd_filename: str,
@@ -713,7 +723,7 @@ def train_DDP_loderunner_multidataset_epoch(
         optimizer (torch.optim.Optimizer): Optimizer.
         loss_fn (torch.nn.Module): Elementwise loss function.
         LRsched (torch.optim.lr_scheduler._LRScheduler): Scheduler stepped every
-            training batch.
+            training batch. ``None`` means no scheduler.
         epochIDX (int): Index of the current epoch.
         train_per_val (int): Training epochs between validations.
         train_rcrd_filename (str): Training record CSV name (``<epochIDX>`` is
@@ -752,7 +762,8 @@ def train_DDP_loderunner_multidataset_epoch(
             )
             _, _, train_losses, train_ids = step_out
 
-            LRsched.step()
+            if LRsched is not None:
+                LRsched.step()
 
             # Same ordering as train_DDP_loderunner_epoch:
             #   backward -> clip -> optimizer.step -> LRsched.step -> ema.update
