@@ -16,6 +16,11 @@ from yoke.models.vit.plain_vit import PlainViTBackbone
 from yoke.models.vit.swin.bomberman import LodeRunnerViT
 
 
+# Test images are kept small (120x80 -> a 12x8 patch grid): the ViT backbone uses
+# global attention, whose memory grows with the square of the token count, and the
+# production size (1120x800, 8960 tokens) needs tens of GB, which OOM-kills CI.
+
+
 @pytest.fixture
 def device() -> str:
     """Get device for testing.
@@ -49,7 +54,7 @@ def loderunner_vit(default_vars: list[str], device: str) -> LodeRunnerViT:
     """
     return LodeRunnerViT(
         default_vars=default_vars,
-        image_size=(1120, 800),
+        image_size=(120, 80),
         patch_size=(10, 10),
         embed_dim=128,
         num_heads=8,
@@ -115,7 +120,7 @@ def test_loderunner_vit_bad_embed_dim_raises(
     with pytest.raises(AssertionError, match="embed_dim must equal"):
         LodeRunnerViT(
             default_vars=default_vars,
-            image_size=(1120, 800),
+            image_size=(120, 80),
             patch_size=(10, 10),
             embed_dim=100,  # != 8 * 16
             num_attention_heads=8,
@@ -138,14 +143,14 @@ def test_loderunner_vit_forward_shape(
         loderunner_vit: The model fixture.
         device: Device for computation.
     """
-    x = torch.randn(2, 3, 1120, 800).to(device)
+    x = torch.randn(2, 3, 120, 80).to(device)
     in_vars = torch.tensor([0, 1, 2]).to(device)
     out_vars = torch.tensor([0, 1, 2]).to(device)
     lead_times = torch.rand(2).to(device)
 
     output = loderunner_vit(x, in_vars, out_vars, lead_times)
 
-    assert output.shape == (2, 3, 1120, 800)
+    assert output.shape == (2, 3, 120, 80)
     assert not torch.isnan(output).any()
 
 
@@ -158,7 +163,7 @@ def test_loderunner_vit_output_var_selection(
         loderunner_vit: The model fixture.
         device: Device for computation.
     """
-    x = torch.randn(2, 3, 1120, 800).to(device)
+    x = torch.randn(2, 3, 120, 80).to(device)
     in_vars = torch.tensor([0, 1, 2]).to(device)
     out_vars = torch.tensor([0, 1]).to(device)  # fewer outputs than inputs
     lead_times = torch.rand(2).to(device)
@@ -178,14 +183,14 @@ def test_loderunner_vit_forward_identical_signature(
         loderunner_vit: The model fixture.
         device: Device for computation.
     """
-    x = torch.randn(1, 2, 1120, 800).to(device)
+    x = torch.randn(1, 2, 120, 80).to(device)
     in_vars = torch.tensor([2, 4]).to(device)
     out_vars = torch.tensor([2, 4]).to(device)
     lead_times = torch.rand(1).to(device)
 
     output = loderunner_vit(x, in_vars, out_vars, lead_times)
 
-    assert output.shape == (1, 2, 1120, 800)
+    assert output.shape == (1, 2, 120, 80)
 
 
 def test_loderunner_vit_noise_injection(default_vars: list[str], device: str) -> None:
@@ -197,7 +202,7 @@ def test_loderunner_vit_noise_injection(default_vars: list[str], device: str) ->
     """
     model = LodeRunnerViT(
         default_vars=default_vars,
-        image_size=(1120, 800),
+        image_size=(120, 80),
         patch_size=(10, 10),
         embed_dim=128,
         num_attention_heads=8,
@@ -207,7 +212,7 @@ def test_loderunner_vit_noise_injection(default_vars: list[str], device: str) ->
     ).to(device)
     model.eval()
 
-    x = torch.randn(2, 3, 1120, 800).to(device)
+    x = torch.randn(2, 3, 120, 80).to(device)
     in_vars = torch.tensor([0, 1, 2]).to(device)
     out_vars = torch.tensor([0, 1, 2]).to(device)
     lead_times = torch.rand(2).to(device)
@@ -234,7 +239,7 @@ def test_loderunner_vit_fusion_modes(
     """
     model = LodeRunnerViT(
         default_vars=default_vars,
-        image_size=(1120, 800),
+        image_size=(120, 80),
         patch_size=(10, 10),
         embed_dim=128,
         num_attention_heads=8,
@@ -243,14 +248,14 @@ def test_loderunner_vit_fusion_modes(
         concat_mlp=concat_mlp,
     ).to(device)
 
-    x = torch.randn(1, 2, 1120, 800).to(device)
+    x = torch.randn(1, 2, 120, 80).to(device)
     in_vars = torch.tensor([0, 1]).to(device)
     out_vars = torch.tensor([0, 1]).to(device)
     lead_times = torch.rand(1).to(device)
 
     output = model(x, in_vars, out_vars, lead_times)
 
-    assert output.shape == (1, 2, 1120, 800)
+    assert output.shape == (1, 2, 120, 80)
 
 
 def test_loderunner_vit_verbose(default_vars: list[str], device: str) -> None:
@@ -262,7 +267,7 @@ def test_loderunner_vit_verbose(default_vars: list[str], device: str) -> None:
     """
     model = LodeRunnerViT(
         default_vars=default_vars,
-        image_size=(1120, 800),
+        image_size=(120, 80),
         patch_size=(10, 10),
         embed_dim=128,
         num_attention_heads=8,
@@ -283,7 +288,7 @@ def test_loderunner_vit_gradient_flow(
         loderunner_vit: The model fixture.
         device: Device for computation.
     """
-    x = torch.randn(2, 3, 1120, 800).to(device)
+    x = torch.randn(2, 3, 120, 80).to(device)
     in_vars = torch.tensor([0, 1, 2]).to(device)
     out_vars = torch.tensor([0, 1, 2]).to(device)
     lead_times = torch.rand(2).to(device)
@@ -308,7 +313,7 @@ def test_loderunner_vit_eps_forwarded(default_vars: list[str], device: str) -> N
     """Test the eps argument is threaded into the backbone LayerNorm/RMSNorm."""
     model = LodeRunnerViT(
         default_vars=default_vars,
-        image_size=(1120, 800),
+        image_size=(120, 80),
         patch_size=(10, 10),
         embed_dim=128,
         num_attention_heads=8,
@@ -327,7 +332,7 @@ def test_loderunner_vit_bias_default_off(default_vars: list[str], device: str) -
     """Test bias defaults to False (bias-free) for backward compatibility."""
     model = LodeRunnerViT(
         default_vars=default_vars,
-        image_size=(1120, 800),
+        image_size=(120, 80),
         patch_size=(10, 10),
         embed_dim=128,
         num_attention_heads=8,
@@ -344,7 +349,7 @@ def test_loderunner_vit_bias_on(default_vars: list[str], device: str) -> None:
     """Test bias=True enables Q/K/V and output-projection biases."""
     model = LodeRunnerViT(
         default_vars=default_vars,
-        image_size=(1120, 800),
+        image_size=(120, 80),
         patch_size=(10, 10),
         embed_dim=128,
         num_attention_heads=8,
@@ -372,7 +377,7 @@ def test_loderunner_vit_rejects_bad_num_input_frames(
     with pytest.raises(AssertionError, match="num_input_frames"):
         LodeRunnerViT(
             default_vars=default_vars,
-            image_size=(1120, 800),
+            image_size=(120, 80),
             patch_size=(10, 10),
             embed_dim=128,
             num_attention_heads=8,
@@ -395,7 +400,7 @@ def loderunner_vit_2frame(default_vars: list[str], device: str) -> LodeRunnerViT
     """Fixture for a small 2-in/1-out LodeRunnerViT model."""
     return LodeRunnerViT(
         default_vars=default_vars,
-        image_size=(1120, 800),
+        image_size=(120, 80),
         patch_size=(10, 10),
         embed_dim=128,
         num_heads=8,
@@ -421,14 +426,14 @@ def test_loderunner_vit_2frame_forward_shape(
     loderunner_vit_2frame: LodeRunnerViT, device: str
 ) -> None:
     """Test the 2-frame forward produces a single-frame prediction."""
-    x = torch.randn(2, 2, 3, 1120, 800).to(device)  # (B, T=2, C, H, W)
+    x = torch.randn(2, 2, 3, 120, 80).to(device)  # (B, T=2, C, H, W)
     in_vars = torch.tensor([0, 1, 2]).to(device)
     out_vars = torch.tensor([0, 1, 2]).to(device)
     lead_times = torch.rand(2, 2).to(device)  # (dt_in, dt_out)
 
     output = loderunner_vit_2frame(x, in_vars, out_vars, lead_times)
 
-    assert output.shape == (2, 3, 1120, 800)
+    assert output.shape == (2, 3, 120, 80)
     assert not torch.isnan(output).any()
 
 
@@ -436,7 +441,7 @@ def test_loderunner_vit_2frame_bad_input_shape_raises(
     loderunner_vit_2frame: LodeRunnerViT, device: str
 ) -> None:
     """Test the 2-frame path rejects a single-frame input tensor."""
-    x = torch.randn(2, 3, 1120, 800).to(device)  # missing time axis
+    x = torch.randn(2, 3, 120, 80).to(device)  # missing time axis
     in_vars = torch.tensor([0, 1, 2]).to(device)
     out_vars = torch.tensor([0, 1, 2]).to(device)
     lead_times = torch.rand(2, 2).to(device)
@@ -449,7 +454,7 @@ def test_loderunner_vit_2frame_bad_leadtime_shape_raises(
     loderunner_vit_2frame: LodeRunnerViT, device: str
 ) -> None:
     """Test the 2-frame path rejects scalar lead-times."""
-    x = torch.randn(2, 2, 3, 1120, 800).to(device)
+    x = torch.randn(2, 2, 3, 120, 80).to(device)
     in_vars = torch.tensor([0, 1, 2]).to(device)
     out_vars = torch.tensor([0, 1, 2]).to(device)
     lead_times = torch.rand(2).to(device)  # should be (B, 2)
@@ -462,7 +467,7 @@ def test_loderunner_vit_2frame_gradient_flow(
     loderunner_vit_2frame: LodeRunnerViT, device: str
 ) -> None:
     """Test gradients flow through the 2-frame model, incl. temporal fusion."""
-    x = torch.randn(2, 2, 3, 1120, 800).to(device)
+    x = torch.randn(2, 2, 3, 120, 80).to(device)
     in_vars = torch.tensor([0, 1, 2]).to(device)
     out_vars = torch.tensor([0, 1, 2]).to(device)
     lead_times = torch.rand(2, 2).to(device)
@@ -484,7 +489,7 @@ def test_loderunner_vit_single_frame_regression(
     """
     model = LodeRunnerViT(
         default_vars=default_vars,
-        image_size=(1120, 800),
+        image_size=(120, 80),
         patch_size=(10, 10),
         embed_dim=128,
         num_attention_heads=8,
@@ -494,7 +499,7 @@ def test_loderunner_vit_single_frame_regression(
     ).to(device)
     model.eval()
 
-    x = torch.randn(2, 3, 1120, 800).to(device)
+    x = torch.randn(2, 3, 120, 80).to(device)
     in_vars = torch.tensor([0, 1, 2]).to(device)
     out_vars = torch.tensor([0, 1, 2]).to(device)
     lead_times = torch.rand(2).to(device)
@@ -504,7 +509,7 @@ def test_loderunner_vit_single_frame_regression(
 
     # Deterministic with noise off.
     assert torch.allclose(out1, out2)
-    assert out1.shape == (2, 3, 1120, 800)
+    assert out1.shape == (2, 3, 120, 80)
 
 
 def test_loderunner_vit_2frame_variable_channels_all_params_get_grads() -> None:

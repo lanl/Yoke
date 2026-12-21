@@ -9,14 +9,21 @@ from yoke.models.CNNmodules import CNN_Reduction_Module
 from yoke.models.CNNmodules import Image2ScalarCNN
 from yoke.models.CNNmodules import Image2VectorCNN
 
+# Forward/backward tests use a small image: at the production default size
+# the full-resolution conv stacks keep many GB of activations for autograd,
+# which exceeds CI runner memory. Construction-only tests keep the defaults.
+# 160x64 is also a size for which CNN_Reduction_Module's size loop terminates
+# with both kernel 3 and 5 (some sizes, e.g. 128x64 with kernel 3, never do).
+TEST_IMG_SIZE = (1, 160, 64)
+
 
 ###############################################################################
 # Fixtures for CNN_Interpretability_Module
 ###############################################################################
 @pytest.fixture
 def default_interpretability_model() -> CNN_Interpretability_Module:
-    """Pytest fixture for creating a default interpretability model."""
-    return CNN_Interpretability_Module()
+    """Pytest fixture for a default interpretability model at a small image size."""
+    return CNN_Interpretability_Module(img_size=TEST_IMG_SIZE)
 
 
 ###############################################################################
@@ -98,8 +105,8 @@ def test_parameter_count_interpretability() -> None:
 ###############################################################################
 @pytest.fixture
 def default_reduction_model() -> CNN_Reduction_Module:
-    """Pytest fixture for creating a default reduction model."""
-    return CNN_Reduction_Module()
+    """Pytest fixture for a default reduction model at a small image size."""
+    return CNN_Reduction_Module(img_size=TEST_IMG_SIZE)
 
 
 ###############################################################################
@@ -185,8 +192,8 @@ def test_parameter_count_reduction() -> None:
 ###############################################################################
 @pytest.fixture
 def default_image2scalar_model() -> Image2ScalarCNN:
-    """Fixture for creating a default Image2ScalarCNN."""
-    return Image2ScalarCNN()
+    """Fixture for a default Image2ScalarCNN at a small image size."""
+    return Image2ScalarCNN(img_size=TEST_IMG_SIZE)
 
 
 ###############################################################################

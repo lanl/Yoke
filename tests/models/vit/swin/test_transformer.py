@@ -6,11 +6,16 @@ from torch import nn
 from yoke.models.vit.swin.transformer import Swin, SwinV2
 
 
+# Test images are kept small (320x160 -> a 32x16 patch grid, the smallest
+# non-square grid that divides evenly through all window and patch-merge stages).
+# The production size (1120x800) needs far more memory than CI runners have.
+
+
 @pytest.fixture
 def dummy_input() -> torch.Tensor:
     """Create a dummy input tensor for testing."""
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    return torch.randn(2, 3, 1120, 800).to(device)
+    return torch.randn(2, 3, 320, 160).to(device)
 
 
 @pytest.fixture
@@ -19,7 +24,7 @@ def swin_model() -> nn.Module:
     device = "cuda" if torch.cuda.is_available() else "cpu"
     return Swin(
         input_channels=3,
-        img_size=(1120, 800),
+        img_size=(320, 160),
         patch_size=(10, 10),
         block_structure=(1, 1, 3, 1),
         emb_size=96,
@@ -38,7 +43,7 @@ def swin_v2_model() -> nn.Module:
     device = "cuda" if torch.cuda.is_available() else "cpu"
     return SwinV2(
         input_channels=3,
-        img_size=(1120, 800),
+        img_size=(320, 160),
         patch_size=(10, 10),
         block_structure=(1, 1, 3, 1),
         emb_size=96,
@@ -55,7 +60,7 @@ def test_swin_initialization(swin_model: Swin) -> None:
     """Test that the Swin model initializes correctly."""
     assert isinstance(swin_model, Swin)
     assert swin_model.input_channels == 3
-    assert swin_model.img_size == (1120, 800)
+    assert swin_model.img_size == (320, 160)
     assert swin_model.num_output_classes == 5
     assert swin_model.emb_size == 96
     assert len(swin_model.stage1) == 1
@@ -75,7 +80,7 @@ def test_swin_v2_initialization(swin_v2_model: SwinV2) -> None:
     """Test that the SwinV2 model initializes correctly."""
     assert isinstance(swin_v2_model, SwinV2)
     assert swin_v2_model.input_channels == 3
-    assert swin_v2_model.img_size == (1120, 800)
+    assert swin_v2_model.img_size == (320, 160)
     assert swin_v2_model.num_output_classes == 5
     assert swin_v2_model.emb_size == 96
     assert len(swin_v2_model.stage1) > 0
