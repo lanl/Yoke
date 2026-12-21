@@ -20,6 +20,13 @@ variables:
   YOKE_CI_IMAGE: "python:3.11-slim"
   PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  # Cap math-library threads. Containers see the node's cores (e.g. 128), not
+  # the job's CPU share, so PyTorch/OpenMP would start one thread per node core;
+  # on a few-CPU pod that oversubscribes the CPUs (very slow model tests) and
+  # multiplies per-thread buffers until the pod is OOM-killed.
+  OMP_NUM_THREADS: "4"
+  MKL_NUM_THREADS: "4"
+  OPENBLAS_NUM_THREADS: "4"
 
 default:
   image: $YOKE_CI_IMAGE
