@@ -6,13 +6,20 @@ from torch.distributions import MultivariateNormal
 
 from yoke.models.policyCNNmodules import gaussian_policyCNN
 
+# Forward/backward tests use a small image: at the production default size
+# the full-resolution conv stacks keep many GB of activations for autograd,
+# which exceeds CI runner memory. Construction-only tests keep the defaults.
+# 160x64 is also a size for which CNN_Reduction_Module's size loop terminates
+# with both kernel 3 and 5 (some sizes, e.g. 128x64 with kernel 3, never do).
+TEST_IMG_SIZE = (1, 160, 64)
+
 
 @pytest.fixture
 def dummy_inputs() -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Set up dummy inputs for tests."""
     batch_size = 4
     input_vector_size = 28
-    img_shape = (1, 1120, 400)
+    img_shape = TEST_IMG_SIZE
     y = torch.randn(batch_size, input_vector_size)
     h1 = torch.randn(batch_size, *img_shape)
     h2 = torch.randn(batch_size, *img_shape)
@@ -21,8 +28,8 @@ def dummy_inputs() -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
 
 @pytest.fixture
 def model() -> gaussian_policyCNN:
-    """Fixture to initialize model."""
-    return gaussian_policyCNN()
+    """Fixture to initialize model at the small test image size."""
+    return gaussian_policyCNN(img_size=TEST_IMG_SIZE)
 
 
 def test_forward_output_type(
@@ -93,7 +100,7 @@ def test_backward_pass(
 def test_different_batch_sizes() -> None:
     """Test batch size handling."""
     for batch_size in [1, 2, 8]:
-        model = gaussian_policyCNN()
+        model = gaussian_policyCNN(img_size=TEST_IMG_SIZE)
         y = torch.randn(batch_size, model.input_vector_size)
         h1 = torch.randn(batch_size, *model.img_size)
         h2 = torch.randn(batch_size, *model.img_size)

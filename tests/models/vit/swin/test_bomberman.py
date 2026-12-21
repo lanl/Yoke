@@ -27,13 +27,18 @@ class MockScheduler(_LRScheduler):
         return [group["lr"] for group in self.optimizer.param_groups]
 
 
+# Test images are kept small (320x160 -> a 32x16 patch grid, the smallest
+# non-square grid that divides evenly through all window and patch-merge stages).
+# The production size (1120x800) needs far more memory than CI runners have.
+
+
 @pytest.fixture
 def loderunner_model() -> LodeRunner:
     """Fixture for LodeRunner tests."""
     device = "cuda" if torch.cuda.is_available() else "cpu"
     return LodeRunner(
         default_vars=["var1", "var2", "var3"],
-        image_size=(1120, 800),
+        image_size=(320, 160),
         patch_size=(10, 10),
         embed_dim=96,
         emb_factor=2,
@@ -75,7 +80,7 @@ def test_loderunner_forward(loderunner_model: LodeRunner) -> None:
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
     # Batch size of 2, 3 channels, image size
-    x = torch.randn(2, 3, 1120, 800).to(device)
+    x = torch.randn(2, 3, 320, 160).to(device)
     in_vars = torch.tensor([0, 1, 2]).to(device)
     out_vars = torch.tensor([0, 1]).to(device)
     lead_times = torch.rand(2).to(device)
@@ -97,7 +102,7 @@ def test_lightning_model_forward(lightning_model: Lightning_LodeRunner) -> None:
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
     # Batch size of 2, 3 channels, image size
-    x = torch.randn(2, 3, 1120, 800).to(device)
+    x = torch.randn(2, 3, 320, 160).to(device)
     lead_times = torch.rand(2).to(device)
 
     output = lightning_model(x, lead_times)
@@ -109,7 +114,7 @@ def test_training_step(lightning_model: Lightning_LodeRunner) -> None:
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
     batch = (
-        torch.randn(2, 2, 3, 1120, 800).to(device),  # img_seq
+        torch.randn(2, 2, 3, 320, 160).to(device),  # img_seq
         torch.rand(2).to(device),  # lead_times
     )
 
@@ -122,7 +127,7 @@ def test_validation_step(lightning_model: Lightning_LodeRunner) -> None:
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
     batch = (
-        torch.randn(2, 2, 3, 1120, 800).to(device),  # img_seq
+        torch.randn(2, 2, 3, 320, 160).to(device),  # img_seq
         torch.rand(2).to(device),  # lead_times
     )
 

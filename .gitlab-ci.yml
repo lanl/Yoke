@@ -1,129 +1,111 @@
-stages:
-  - test
-  - lint_temp
+# GitLab CI for Yoke. It mirrors .github/workflows/yoke_install_test_lint.yml
+# (tests, whole-repo lint, strict per-path lint) and the docs build, for GitLab
+# instances that mirror this repository.
+#
+# Site-specific settings belong in the project's CI/CD variables, not here:
+#   YOKE_CI_IMAGE  container image for every job. The default is the public
+#                  Python image from Docker Hub; override it where the runner
+#                  can only pull from a specific registry or mirror.
+
+workflow:
+  rules:
+    # One pipeline per push: an MR pipeline when the branch has an open MR,
+    # otherwise a branch pipeline (so test branches run without an MR).
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
 
 variables:
-  GIT_DEPTH: 0
-    
-unit-test-job:
-  stage: test
-  before_script:
-    - git clean -fdx
-    - git reset --hard HEAD
-    - git fetch --all
-    - git checkout $CI_COMMIT_SHA
-    - git log -1
-  script:    
-    - echo "starting bashrc"
-    - cat /root/.bashrc
-    - source /root/.bashrc
-    - flit install --user --symlink
-    - echo "running pytest"
-    - pytest -v --junitxml=report.xml --cov=yoke -Werror
-    - coverage report
-    - coverage html
-  allow_failure: false
-  coverage: /(?i)total.*? (100(?:\.0+)?\%|[1-9]?\d(?:\.\d+)?\%)$/
-  image: 're-registry.lanl.gov/artimis_mpmm/mpmmcicdrbot/bookworm-slim-amd64-conda-py3_12_5__2024_10_29'
-  artifacts:
-   paths:
-     - htmlcov
-   reports:
-     junit: report.xml
+  YOKE_CI_IMAGE: "python:3.11-slim"
+  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  # Cap math-library threads. Containers see the node's cores (e.g. 128), not
+  # the job's CPU share, so PyTorch/OpenMP would start one thread per node core;
+  # on a few-CPU pod that oversubscribes the CPUs (very slow model tests) and
+  # multiplies per-thread buffers until the pod is OOM-killed.
+  OMP_NUM_THREADS: "4"
+  MKL_NUM_THREADS: "4"
+  OPENBLAS_NUM_THREADS: "4"
 
-lint-all-test-job:   # This job also runs in the test stage.
-  stage: test    # It can run at the same time as unit-test-job (in parallel).
+default:
+  image: $YOKE_CI_IMAGE
+  cache:
+    key: pip-$CI_JOB_NAME
+    paths:
+      - .cache/pip
+
+stages:
+  - test
+  - lint
+  - docs
+
+# CPU-only PyTorch wheels first, so the Yoke install below does not pull the
+# multi-GB CUDA builds into the job container; CI never uses a GPU.
+.install-yoke:
+  before_script:
+    - python -V
+    - pip install torch torchvision torchaudio
+        --index-url https://download.pytorch.org/whl/cpu
+    - pip install -e ".[test,dev,docs]"
+
+unit-tests:
+  stage: test
+  extends: .install-yoke
   script:
-    - echo "starting bashrc"
-    - source /root/.bashrc
-    - echo "Running linting (through ruff)"
+    - pytest -v -Werror --cov-config=pyproject.toml --cov=yoke
+        --cov-report=term --cov-report=xml:coverage.xml --junitxml=report.xml
+  # Coverage percentage shown on the pipeline and MR, from the TOTAL line.
+  coverage: '/^TOTAL.*\s(\d+(?:\.\d+)?)%/'
+  artifacts:
+    when: always
+    reports:
+      junit: report.xml
+      coverage_report:
+        coverage_format: cobertura
+        path: coverage.xml
+
+# Whole-repo lint is informational, as in GitHub's "Lint Yoke" step.
+lint-all:
+  stage: lint
+  before_script:
+    - pip install ruff
+  script:
     - ruff check
     - ruff check --preview
     - ruff format --check --diff
   allow_failure: true
-  image: 're-registry.lanl.gov/artimis_mpmm/mpmmcicdrbot/bookworm-slim-amd64-conda-py3_12_5__2024_10_29'
 
-lint-applications-evaluation:
-  stage: lint_temp
+# Paths that must stay clean, matching GitHub's per-path lint steps.
+lint-paths:
+  stage: lint
+  before_script:
+    - pip install ruff
+  parallel:
+    matrix:
+      - LINT_PATH:
+          - applications/evaluation
+          - applications/filelists
+          - applications/normalization
+          - applications/viewers
+          - tests
+          - src/yoke/scheduled_sampling.py
+          - src/yoke/datasets
+          - src/yoke/helpers
+          - src/yoke/models
+          - src/yoke/losses
   script:
-    - echo "starting bashrc"
-    - source /root/.bashrc
-    - echo "Running linting (through ruff)"
-    - ruff check applications/evaluation
-    - ruff check applications/evaluation --preview
-    - ruff format applications/evaluation --check --diff
-  allow_failure: false
-  image: 're-registry.lanl.gov/artimis_mpmm/mpmmcicdrbot/bookworm-slim-amd64-conda-py3_12_5__2024_10_29'
+    - ruff check "$LINT_PATH"
+    - ruff check "$LINT_PATH" --preview
+    - ruff format "$LINT_PATH" --check --diff
 
-lint-applications-filelists:
-  stage: lint_temp
+docs:
+  stage: docs
+  extends: .install-yoke
   script:
-    - echo "starting bashrc"
-    - source /root/.bashrc
-    - echo "Running linting (through ruff)"
-    - ruff check applications/filelists
-    - ruff check applications/filelists --preview
-    - ruff format applications/filelists --check --diff
-  allow_failure: false
-  image: 're-registry.lanl.gov/artimis_mpmm/mpmmcicdrbot/bookworm-slim-amd64-conda-py3_12_5__2024_10_29'
-
-lint-applications-normalization:
-  stage: lint_temp
-  script:
-    - echo "starting bashrc"
-    - source /root/.bashrc
-    - echo "Running linting (through ruff)"
-    - ruff check applications/normalization
-    - ruff check applications/normalization --preview
-    - ruff format applications/normalization --check --diff
-  allow_failure: false
-  image: 're-registry.lanl.gov/artimis_mpmm/mpmmcicdrbot/bookworm-slim-amd64-conda-py3_12_5__2024_10_29'
-
-lint-applications-viewers:
-  stage: lint_temp
-  script:
-    - echo "starting bashrc"
-    - source /root/.bashrc
-    - echo "Running linting (through ruff)"
-    - ruff check applications/viewers
-    - ruff check applications/viewers --preview
-    - ruff format applications/viewers --check --diff
-  allow_failure: false
-  image: 're-registry.lanl.gov/artimis_mpmm/mpmmcicdrbot/bookworm-slim-amd64-conda-py3_12_5__2024_10_29'
-
-lint-tests-directory:   # This job also runs in the test stage.
-  stage: lint_temp    # It can run at the same time as unit-test-job (in parallel).
-  script:
-    - echo "starting bashrc"
-    - source /root/.bashrc
-    - echo "Running linting (through ruff)"
-    - ruff check tests
-    - ruff check tests --preview
-    - ruff format tests --check --diff
-  allow_failure: false
-  image: 're-registry.lanl.gov/artimis_mpmm/mpmmcicdrbot/bookworm-slim-amd64-conda-py3_12_5__2024_10_29'
-
-lint-yoke-datasets:
-  stage: lint_temp
-  script:
-    - echo "starting bashrc"
-    - source /root/.bashrc
-    - echo "Running linting (through ruff)"
-    - ruff check src/yoke/datasets
-    - ruff check src/yoke/datasets --preview
-    - ruff format src/yoke/datasets --check --diff
-  allow_failure: false
-  image: 're-registry.lanl.gov/artimis_mpmm/mpmmcicdrbot/bookworm-slim-amd64-conda-py3_12_5__2024_10_29'
-
-lint-yoke-models:
-  stage: lint_temp
-  script:
-    - echo "starting bashrc"
-    - source /root/.bashrc
-    - echo "Running linting (through ruff)"
-    - ruff check src/yoke/models
-    - ruff check src/yoke/models --preview
-    - ruff format src/yoke/models --check --diff
-  allow_failure: false
-  image: 're-registry.lanl.gov/artimis_mpmm/mpmmcicdrbot/bookworm-slim-amd64-conda-py3_12_5__2024_10_29'
-
+    - sphinx-apidoc -o docs/source src/yoke
+    - sphinx-build -b html docs/source _build
+  artifacts:
+    paths:
+      - _build
+    expire_in: 1 week

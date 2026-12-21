@@ -36,13 +36,18 @@ class MockScheduler(_LRScheduler):
         return [group["lr"] for group in self.optimizer.param_groups]
 
 
+# Test images are kept small (320x160 -> a 32x16 patch grid, the smallest
+# non-square grid that divides evenly through all window and patch-merge stages).
+# The production size (1120x800) needs far more memory than CI runners have.
+
+
 @pytest.fixture
 def diffusion_loderunner_model() -> DiffusionLodeRunner:
     """Create DiffusionLodeRunner model fixture."""
     device = "cuda" if torch.cuda.is_available() else "cpu"
     return DiffusionLodeRunner(
         default_vars=["var1", "var2", "var3"],
-        image_size=(1120, 800),
+        image_size=(320, 160),
         patch_size=(10, 10),
         embed_dim=96,
         emb_factor=2,
@@ -87,7 +92,7 @@ def test_diffusion_loderunner_init(
     assert isinstance(diffusion_loderunner_model, DiffusionLodeRunner)
     assert diffusion_loderunner_model.embed_dim == 96
     assert len(diffusion_loderunner_model.default_vars) == 3
-    assert diffusion_loderunner_model.image_size == (1120, 800)
+    assert diffusion_loderunner_model.image_size == (320, 160)
     assert diffusion_loderunner_model.patch_size == (10, 10)
 
 
@@ -99,8 +104,8 @@ def test_diffusion_loderunner_forward(
 
     # Create test inputs
     batch_size = 2
-    x = torch.randn(batch_size, 3, 1120, 800).to(device)
-    y_tau = torch.randn(batch_size, 2, 1120, 800).to(device)
+    x = torch.randn(batch_size, 3, 320, 160).to(device)
+    y_tau = torch.randn(batch_size, 2, 320, 160).to(device)
     in_vars = torch.tensor([0, 1, 2]).to(device)
     out_vars = torch.tensor([0, 1]).to(device)
     lead_times = torch.rand(batch_size).to(device)
@@ -120,7 +125,7 @@ def test_diffusion_loderunner_forward(
     assert isinstance(output, torch.Tensor)
     assert output.shape[0] == batch_size
     assert output.shape[1] == len(out_vars)
-    assert output.shape[2:] == (1120, 800)
+    assert output.shape[2:] == (320, 160)
     assert not torch.isnan(output).any()
 
 
@@ -152,8 +157,8 @@ def test_training_step(
 
     # Create test batch (simulating dataset output)
     batch_size = 2
-    x = torch.randn(batch_size, 3, 1120, 800).to(device)
-    y = torch.randn(batch_size, 3, 1120, 800).to(device)
+    x = torch.randn(batch_size, 3, 320, 160).to(device)
+    y = torch.randn(batch_size, 3, 320, 160).to(device)
     lead_times = torch.rand(batch_size).to(device)
 
     # Simulate what the dataset does: sample tau and apply forward diffusion
@@ -181,8 +186,8 @@ def test_validation_step(
 
     # Create test batch (simulating dataset output)
     batch_size = 2
-    x = torch.randn(batch_size, 3, 1120, 800).to(device)
-    y = torch.randn(batch_size, 3, 1120, 800).to(device)
+    x = torch.randn(batch_size, 3, 320, 160).to(device)
+    y = torch.randn(batch_size, 3, 320, 160).to(device)
     lead_times = torch.rand(batch_size).to(device)
 
     # Simulate what the dataset does: sample tau and apply forward diffusion
@@ -206,7 +211,7 @@ def test_ddim_sampling(
 
     # Create test inputs
     batch_size = 2
-    x = torch.randn(batch_size, 3, 1120, 800).to(device)
+    x = torch.randn(batch_size, 3, 320, 160).to(device)
     lead_times = torch.rand(batch_size).to(device)
 
     # Sample with few steps for speed
@@ -221,5 +226,5 @@ def test_ddim_sampling(
     assert isinstance(samples, torch.Tensor)
     assert samples.shape[0] == batch_size
     assert samples.shape[1] == len(lightning_diffusion_model.out_vars)
-    assert samples.shape[2:] == (1120, 800)
+    assert samples.shape[2:] == (320, 160)
     assert not torch.isnan(samples).any()
