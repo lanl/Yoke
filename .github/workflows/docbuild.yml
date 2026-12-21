@@ -8,9 +8,17 @@ permissions:
 jobs:
   docs:
     runs-on: ubuntu-latest
+    # Fail in bounded time if the runner starves, instead of hanging.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
+      # CPU-only PyTorch first, so the Yoke install below finds torch already
+      # satisfied and skips the multi-GB CUDA builds; the docs never use a GPU.
+      - name: Install CPU-only PyTorch
+        run: >-
+          pip install torch torchvision torchaudio
+          --index-url https://download.pytorch.org/whl/cpu
       - name: Install dependencies
         run: |
           pip install sphinx sphinx_rtd_theme myst_parser flit
