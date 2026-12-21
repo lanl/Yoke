@@ -3,9 +3,9 @@
 # instances that mirror this repository.
 #
 # Site-specific settings belong in the project's CI/CD variables, not here:
-#   YOKE_CI_IMAGE  container image for every job. The default pulls the public
-#                  Python image through the project group's GitLab dependency
-#                  proxy; override it if the group has no proxy.
+#   YOKE_CI_IMAGE  container image for every job. The default is the public
+#                  Python image from Docker Hub; override it where the runner
+#                  can only pull from a specific registry or mirror.
 
 workflow:
   rules:
@@ -17,7 +17,7 @@ workflow:
     - if: $CI_COMMIT_BRANCH
 
 variables:
-  YOKE_CI_IMAGE: "${CI_DEPENDENCY_PROXY_DIRECT_GROUP_IMAGE_PREFIX}/python:3.11-slim"
+  YOKE_CI_IMAGE: "python:3.11-slim"
   PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
 
