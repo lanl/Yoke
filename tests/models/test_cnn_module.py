@@ -12,8 +12,6 @@ from yoke.models.CNNmodules import Image2VectorCNN
 # Forward/backward tests use a small image: at the production default size
 # the full-resolution conv stacks keep many GB of activations for autograd,
 # which exceeds CI runner memory. Construction-only tests keep the defaults.
-# 160x64 is also a size for which CNN_Reduction_Module's size loop terminates
-# with both kernel 3 and 5 (some sizes, e.g. 128x64 with kernel 3, never do).
 TEST_IMG_SIZE = (1, 160, 64)
 
 
@@ -185,6 +183,98 @@ def test_parameter_count_reduction() -> None:
     model = CNN_Reduction_Module()
     params = list(model.parameters())
     assert len(params) > 0
+
+
+@pytest.mark.parametrize(
+    ("img_size", "size_threshold"),
+    [
+        ((1, 128, 64), (8, 8)),
+        ((1, 256, 128), (8, 8)),
+        ((1, 1120, 800), (8, 8)),
+    ],
+)
+def test_reduction_formerly_looping_sizes_build(
+    img_size: tuple[int, int, int], size_threshold: tuple[int, int]
+) -> None:
+    """Test that kernel-3 sizes whose size loop never ended now build.
+
+    Before the fix, an axis already at its limit grew by 2 per layer, so the
+    two axes could trade places above the threshold forever.
+    """
+    model = CNN_Reduction_Module(
+        img_size=img_size, size_threshold=size_threshold, kernel=3, features=2
+    )
+    assert model.finalH <= size_threshold[0]
+    assert model.finalW <= size_threshold[1]
+
+
+def test_reduction_sweep_terminates_within_threshold() -> None:
+    """Test that construction ends at or below the threshold over a size grid.
+
+    The grid includes 96 configurations for which the old size loop never
+    terminated. ``features=1`` keeps the 1,728 constructions cheap.
+    """
+    for kernel in (3, 5, 7):
+        for size_threshold in ((8, 8), (12, 12), (16, 16)):
+            for height in range(16, 400, 24):
+                for width in range(16, 300, 24):
+                    model = CNN_Reduction_Module(
+                        img_size=(1, height, width),
+                        size_threshold=size_threshold,
+                        kernel=kernel,
+                        features=1,
+                    )
+                    assert model.finalH <= size_threshold[0]
+                    assert model.finalW <= size_threshold[1]
+
+
+def test_reduction_unstrided_axis_keeps_size() -> None:
+    """Test that an axis already below its limit keeps its size.
+
+    The width is 5 after the input layer, so only the height is reduced; the
+    width must stay 5 through every following layer, in the forward pass too.
+    """
+    model = CNN_Reduction_Module(img_size=(1, 256, 8), kernel=3, features=2)
+    assert model.finalW == 5
+    out = model(torch.randn(1, 1, 256, 8))
+    assert out.shape[2:] == (model.finalH, model.finalW)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "expected"),
+    [
+        # Defaults: 1120x800 input, kernel 5, threshold 8x8.
+        ({}, (9, 8, 8)),
+        # The LSC policy and reward harnesses (reduction input of 12 features).
+        (
+            {"img_size": (12, 1120, 800), "size_threshold": (16, 16), "kernel": 3},
+            (7, 15, 13),
+        ),
+        # The LSC inverse harness (reduction input of 16 features).
+        (
+            {"img_size": (16, 1120, 800), "size_threshold": (12, 12), "kernel": 3},
+            (8, 11, 10),
+        ),
+    ],
+)
+def test_reduction_pinned_shapes(kwargs: dict, expected: tuple[int, int, int]) -> None:
+    """Test that the depth and final (H, W) of key configurations are pinned.
+
+    A change here changes the size of the linear layer after the reduction,
+    so trained checkpoints of these configurations would no longer load.
+    """
+    model = CNN_Reduction_Module(**kwargs)
+    assert (model.depth, model.finalH, model.finalW) == expected
+
+
+def test_reduction_unreachable_threshold_raises() -> None:
+    """Test that a configuration that cannot shrink raises instead of hanging.
+
+    A kernel of 1 with stride-1 padding of 0 leaves the size unchanged, so the
+    size repeats and the safety net must raise.
+    """
+    with pytest.raises(ValueError, match="cannot reduce"):
+        CNN_Reduction_Module(img_size=(1, 64, 64), kernel=1)
 
 
 ###############################################################################

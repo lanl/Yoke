@@ -11,8 +11,17 @@ on:
 jobs:
   build-linux:
     runs-on: ubuntu-latest
+    # Normally 4-5 minutes. A starved runner fails here instead of hanging for
+    # most of an hour before the runner is lost.
+    timeout-minutes: 30
     strategy:
       max-parallel: 2
+    # Cap math-library threads so PyTorch/OpenMP don't oversubscribe the
+    # runner's few CPUs (slow model tests, extra per-thread memory).
+    env:
+      OMP_NUM_THREADS: "4"
+      MKL_NUM_THREADS: "4"
+      OPENBLAS_NUM_THREADS: "4"
 
     steps:
     - uses: actions/checkout@v4
@@ -24,6 +33,13 @@ jobs:
 
     - name: Install flit
       run: pip install flit
+
+    # CPU-only PyTorch first, so the Yoke install below finds torch already
+    # satisfied and skips the multi-GB CUDA builds; CI never uses a GPU.
+    - name: Install CPU-only PyTorch
+      run: >-
+        pip install torch torchvision torchaudio
+        --index-url https://download.pytorch.org/whl/cpu
 
     - name: Install Yoke
       run: flit install --deps=all

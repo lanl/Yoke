@@ -9,8 +9,6 @@ from yoke.models.hybridCNNmodules import hybrid2vectorCNN
 # Forward/backward tests use a small image: at the production default size
 # the full-resolution conv stacks keep many GB of activations for autograd,
 # which exceeds CI runner memory. Construction-only tests keep the defaults.
-# 160x64 is also a size for which CNN_Reduction_Module's size loop terminates
-# with both kernel 3 and 5 (some sizes, e.g. 128x64 with kernel 3, never do).
 TEST_IMG_SIZE = (1, 160, 64)
 
 

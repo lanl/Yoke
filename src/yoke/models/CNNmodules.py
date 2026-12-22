@@ -134,6 +134,9 @@ class CNN_Reduction_Module(nn.Module):
     Convolutional Neural Network Module that creates the "reduction layers"
     Sequence of Conv2D, Batch Normalization, and Activation. Key idea is to
     halve the image size at each layer using double-strided convolutions.
+    Once one axis is at or below its threshold it is no longer strided and is
+    padded to keep its size, while the other axis keeps reducing. A
+    configuration that cannot reach the threshold raises ``ValueError``.
 
     Args:
         img_size (tuple[int, int, int]): size of input
@@ -214,6 +217,8 @@ class CNN_Reduction_Module(nn.Module):
 
         # Module list to hold reduction layers
         self.ReduceConvList = nn.ModuleList()
+        # (H, W) sizes already produced; a repeat means the loop cannot finish.
+        seen_sizes = {(H, W)}
         while W > W_lim or H > H_lim:
             # Set Stride & Padding
             if W > W_lim:
@@ -225,8 +230,12 @@ class CNN_Reduction_Module(nn.Module):
             else:
                 h_stride = 1
 
-            w_pad = 2 * w_stride
-            h_pad = 2 * h_stride
+            # Strided axes keep the original reduction padding. An axis that is
+            # already at or below its limit gets "same" padding so it keeps its
+            # size: the former 2 * stride padding grew such an axis by 2 for
+            # kernel=3, letting the axes trade places above the limit forever.
+            w_pad = 2 * w_stride if w_stride > 1 else (self.kernel - 1) // 2
+            h_pad = 2 * h_stride if h_stride > 1 else (self.kernel - 1) // 2
 
             # Define Layers
             reduceLayer = nn.Conv2d(
@@ -261,6 +270,19 @@ class CNN_Reduction_Module(nn.Module):
             W, H, _ = conv2d_shape(
                 w=W, h=H, k=self.kernel, s_w=w_stride, s_h=h_stride, p_w=w_pad, p_h=h_pad
             )
+
+            # Safety net: a repeated size means no further reduction is possible
+            # with this kernel/stride/threshold, so fail instead of adding layers
+            # until memory runs out.
+            if (H, W) in seen_sizes:
+                raise ValueError(
+                    f"CNN_Reduction_Module cannot reduce img_size={img_size} to "
+                    f"size_threshold={size_threshold} with kernel={self.kernel}, "
+                    f"stride={self.stride}: the feature map size repeats at "
+                    f"({H}, {W}). Use a different img_size or size_threshold, or "
+                    "an odd kernel >= 3."
+                )
+            seen_sizes.add((H, W))
 
         # Define final size
         self.finalW = W
